@@ -12,6 +12,8 @@ analyzer:
     curly_braces_in_flow_control_structures: ignore
     use_null_aware_elements: ignore
     depend_on_referenced_packages: ignore
+    todo: ignore
+    invalid_annotation_target: ignore
 
 linter:
   rules:
