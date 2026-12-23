@@ -1,0 +1,202 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // Helper Functions
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isVerifiedLinkedDoctor(userId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(userId)) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.linkedDoctorId == request.auth.uid &&
+        get(/databases/$(database)/documents/users/$(userId)).data.doctorShareConsent == true;
+    }
+
+    function isNumOrNull(val) {
+      return val == null || val is number;
+    }
+
+    function isIntOrNull(val) {
+      return val == null || val is int;
+    }
+
+    function isStrMax(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isOptStrMax(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function validHealthRecordVitals(data) {
+      return (!('systolic' in data) || isIntOrNull(data.systolic)) &&
+        (!('diastolic' in data) || isIntOrNull(data.diastolic)) &&
+        (!('pulse' in data) || isIntOrNull(data.pulse)) &&
+        (!('glucoseValue' in data) || isNumOrNull(data.glucoseValue)) &&
+        (!('glucoseType' in data) || isOptStrMax(data.glucoseType, 50)) &&
+        (!('period' in data) || isOptStrMax(data.period, 60)) &&
+        (!('riskLevel' in data) || isOptStrMax(data.riskLevel, 20));
+    }
+
+    // =========================================================================
+    // Super Admin Allow-List (Server-managed only)
+    // =========================================================================
+    match /admins/{uid} {
+      allow get: if isOwner(uid);
+      allow list, write: if false;
+    }
+
+    // =========================================================================
+    // Doctors Collection
+    // =========================================================================
+    match /doctors/{doctorId} {
+      allow read: if resource.data.status == 'Verified' ||
+        isOwner(doctorId) ||
+        isSuperAdmin();
+
+      allow create: if isOwner(doctorId) &&
+        request.resource.data.role == 'doctor' &&
+        request.resource.data.status == 'Pending' &&
+        (!('doctorId' in request.resource.data) || request.resource.data.doctorId == request.auth.uid) &&
+        isOptStrMax(request.resource.data.fullName, 120) &&
+        isOptStrMax(request.resource.data.email, 254) &&
+        isOptStrMax(request.resource.data.clinicName, 160) &&
+        isOptStrMax(request.resource.data.doctorCode, 32);
+
+      allow update: if (
+        isSuperAdmin() &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'verifiedAt', 'rejectedAt', 'suspendedAt']) &&
+        request.resource.data.status in ['Pending', 'Verified', 'Rejected', 'Suspended']
+      ) || (
+        isOwner(doctorId) &&
+        !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['role', 'status', 'doctorId', 'createdAt', 'verifiedAt', 'rejectedAt', 'suspendedAt']) &&
+        (!('fullName' in request.resource.data) || isOptStrMax(request.resource.data.fullName, 120)) &&
+        (!('clinicName' in request.resource.data) || isOptStrMax(request.resource.data.clinicName, 160))
+      );
+
+      allow delete: if false;
+
+      // Linked patients mirror subcollection
+      match /linked_patients/{patientId} {
+        allow read: if isOwner(patientId) || isOwner(doctorId) || isSuperAdmin();
+        allow create, update, delete: if isOwner(patientId);
+      }
+    }
+
+    // =========================================================================
+    // Doctor Alerts (Patient -> Linked Doctor triage inbox)
+    // =========================================================================
+    match /doctor_alerts/{alertId} {
+      allow read: if isSignedIn() && (
+        resource.data.patientId == request.auth.uid ||
+        resource.data.doctorId == request.auth.uid
+      );
+
+      allow create: if isSignedIn() &&
+        request.resource.data.patientId == request.auth.uid &&
+        request.resource.data.status == 'Sent' &&
+        isStrMax(request.resource.data.doctorId, 128) &&
+        isOptStrMax(request.resource.data.patientName, 120) &&
+        isOptStrMax(request.resource.data.patientCondition, 60) &&
+        isOptStrMax(request.resource.data.doctorName, 120) &&
+        isOptStrMax(request.resource.data.clinicName, 160) &&
+        isOptStrMax(request.resource.data.riskLevel, 20) &&
+        isOptStrMax(request.resource.data.clinicalSummary, 500) &&
+        (!('symptomNote' in request.resource.data) || isOptStrMax(request.resource.data.symptomNote, 1000)) &&
+        (!('doctorNotes' in request.resource.data) || isOptStrMax(request.resource.data.doctorNotes, 2000)) &&
+        (!('systolic' in request.resource.data) || isIntOrNull(request.resource.data.systolic)) &&
+        (!('diastolic' in request.resource.data) || isIntOrNull(request.resource.data.diastolic)) &&
+        (!('glucoseValue' in request.resource.data) || isNumOrNull(request.resource.data.glucoseValue)) &&
+        (!('glucoseType' in request.resource.data) || isOptStrMax(request.resource.data.glucoseType, 50));
+
+      allow update: if isSignedIn() &&
+        resource.data.doctorId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'doctorNotes', 'updatedAt']) &&
+        request.resource.data.status in ['Sent', 'Seen', 'Reviewed', 'Resolved'] &&
+        (!('doctorNotes' in request.resource.data) || isOptStrMax(request.resource.data.doctorNotes, 2000));
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Audit Logs (Append-only, Super Admin read)
+    // =========================================================================
+    match /audit_logs/{logId} {
+      allow read: if isSuperAdmin();
+      allow create: if isSignedIn() &&
+        request.resource.data.actorId == request.auth.uid &&
+        isOptStrMax(request.resource.data.actorEmail, 254) &&
+        isOptStrMax(request.resource.data.actorRole, 32) &&
+        isStrMax(request.resource.data.action, 80) &&
+        isOptStrMax(request.resource.data.targetId, 128) &&
+        isOptStrMax(request.resource.data.details, 300) &&
+        isOptStrMax(request.resource.data.timestamp, 40);
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // Users & Nested Medical Subcollections
+    // =========================================================================
+    match /users/{userId} {
+      allow read: if isOwner(userId) || (
+        isSignedIn() &&
+        resource.data.linkedDoctorId == request.auth.uid &&
+        resource.data.doctorShareConsent == true
+      );
+
+      allow create, update: if isOwner(userId) &&
+        (!('userName' in request.resource.data) || isOptStrMax(request.resource.data.userName, 120)) &&
+        (!('userEmail' in request.resource.data) || isOptStrMax(request.resource.data.userEmail, 254)) &&
+        (!('emergencyContact' in request.resource.data) || isOptStrMax(request.resource.data.emergencyContact, 40));
+
+      allow delete: if isOwner(userId);
+
+      // Health Records: enforce numeric vitals to prevent Stored XSS
+      match /health_records/{recordId} {
+        allow read: if isOwner(userId) || isVerifiedLinkedDoctor(userId);
+        allow create, update: if isOwner(userId) &&
+          validHealthRecordVitals(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      // Medications: owner write, linked doctor read-only
+      match /medications/{medId} {
+        allow read: if isOwner(userId) || isVerifiedLinkedDoctor(userId);
+        allow create, update, delete: if isOwner(userId);
+      }
+
+      // Adherence Logs: owner write, linked doctor read-only
+      match /adherence_logs/{logId} {
+        allow read: if isOwner(userId) || isVerifiedLinkedDoctor(userId);
+        allow create, update, delete: if isOwner(userId);
+      }
+
+      // Notifications: owner only
+      match /notifications/{notiId} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+
+    // Explicit default deny for all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

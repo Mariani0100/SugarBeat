@@ -1,0 +1,3430 @@
+===== FILE: C:\Users\Darmen\AndroidStudioProjects\chronic_care_app\lib\clinician_portal\app.js =====
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {
+  getAuth,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signOut,
+  onAuthStateChanged,
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {
+  getFirestore,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  query,
+  where,
+  orderBy,
+  limit,
+  onSnapshot,
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+// =========================================================================
+// 1. FIREBASE CONFIGURATION (Paste credentials from firebase_options.dart)
+// =========================================================================
+const firebaseConfig = {
+  apiKey: "AIzaSyD0N1U9g8EujswtMSCAmT78nrtHoiueuGE",
+  authDomain: "chroniccare-app.firebaseapp.com",
+  projectId: "chroniccare-app",
+  storageBucket: "chroniccare-app.firebasestorage.app",
+  messagingSenderId: "167536348351",
+  appId: "1:167536348351:web:85df95d6e73ddda0d88a0a",
+  measurementId: "G-YMTPJK3W0V",
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+// Master passkeys for instant Hospital Super Admin credentialing access
+const MASTER_ADMIN_PASSKEYS = ["admin123", "ChronicCare2026", "superadmin"];
+const DEFAULT_SUPER_ADMIN_EMAIL = "admin@chroniccare.my";
+const DEFAULT_SUPER_ADMIN_PASS = "ChronicCareAdmin2026!";
+
+// =========================================================================
+// 2. APPLICATION STATE
+// =========================================================================
+let currentDoctor = null;
+let isSuperAdminSession = false;
+let adminDoctorsSub = null;
+let allDoctorsList = [];
+let adminFilterMode = "pending"; // 'pending', 'verified', 'all'
+
+let unlinkedPatientsSub = null;
+let alertsSub = null;
+let linkedPatientsData = [];
+let allAlerts = [];
+let knownAlertIds = new Set();
+let isInitialAlertsLoad = true;
+let unverifiedUserPendingResend = null;
+
+let selectedPatientDetail = null;
+const chartInstances = { bp: null, glucose: null, combined: null };
+
+// 15-minute Idle Auto-Logout Timer
+const IDLE_LIMIT_SECONDS = 15 * 60;
+let idleSecondsRemaining = IDLE_LIMIT_SECONDS;
+let idleIntervalId = null;
+
+// =========================================================================
+// 3. DOM REFERENCES
+// =========================================================================
+const el = (id) => document.getElementById(id);
+
+const authSection = el("auth-section");
+const portalSection = el("portal-section");
+const adminSection = el("admin-section");
+const adminLoginModal = el("admin-login-modal");
+
+const tabLogin = el("tab-login");
+const tabRegister = el("tab-register");
+const loginForm = el("login-form");
+const registerForm = el("register-form");
+const authBanner = el("auth-banner");
+const authBannerText = el("auth-banner-text");
+const btnResendVerification = el("btn-resend-verification");
+
+const viewPatients = el("view-patients");
+const viewPatientDetail = el("view-patient-detail");
+const viewAlerts = el("view-alerts");
+const navTabPatients = el("nav-tab-patients");
+const navTabAlerts = el("nav-tab-alerts");
+const navAlertBadge = el("nav-alert-badge");
+
+const qrModal = el("qr-modal");
+const qrCodeContainer = el("qr-code-container");
+
+// =========================================================================
+// 4. UTILITY HELPERS
+// =========================================================================
+function escapeHtml(str) {
+  if (str === null || str === undefined) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function parseDate(val) {
+  if (!val) return null;
+  if (val instanceof Date) return val;
+  if (typeof val === "string") {
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof val.toDate === "function") {
+    return val.toDate();
+  }
+  return null;
+}
+
+function formatDateTime(val) {
+  const d = parseDate(val);
+  if (!d) return "--";
+  return d.toLocaleString("en-MY", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function formatShortDate(val) {
+  const d = parseDate(val);
+  if (!d) return "--";
+  return d.toLocaleDateString("en-MY", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function showToast(message, type = "info") {
+  const container = el("toast-container");
+  const toast = document.createElement("div");
+  toast.className = `toast ${
+    type === "alert" ? "toast-alert" : type === "success" ? "toast-success" : ""
+  }`;
+  toast.innerHTML = `<span class="font-medium text-xs leading-tight">${escapeHtml(message)}</span>`;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.remove();
+  }, 4500);
+}
+
+function showAuthBanner(message, variant = "error", allowResend = false) {
+  authBanner.classList.remove(
+    "hidden",
+    "bg-red-50",
+    "text-red-800",
+    "border-red-300",
+    "bg-amber-50",
+    "text-amber-900",
+    "border-amber-300",
+    "bg-emerald-50",
+    "text-emerald-900",
+    "border-emerald-300",
+  );
+  authBanner.classList.add("border");
+  if (variant === "success") {
+    authBanner.classList.add(
+      "bg-emerald-50",
+      "text-emerald-900",
+      "border-emerald-300",
+    );
+  } else if (variant === "warning") {
+    authBanner.classList.add(
+      "bg-amber-50",
+      "text-amber-900",
+      "border-amber-300",
+    );
+  } else {
+    authBanner.classList.add("bg-red-50", "text-red-800", "border-red-300");
+  }
+  authBannerText.textContent = message;
+  btnResendVerification.classList.toggle("hidden", !allowResend);
+}
+
+function hideAuthBanner() {
+  authBanner.classList.add("hidden");
+  btnResendVerification.classList.add("hidden");
+}
+
+function computeAgeFromPatient(p) {
+  const dob = parseDate(p.dateOfBirth);
+  if (dob) {
+    const now = new Date();
+    let age = now.getFullYear() - dob.getFullYear();
+    const m = now.getMonth() - dob.getMonth();
+    if (m < 0 || (m === 0 && now.getDate() < dob.getDate())) age--;
+    return Math.max(0, age);
+  }
+  return p.userAge ?? "--";
+}
+
+function computeBmiFromPatient(p) {
+  if (p.userWeight && p.userHeight && p.userHeight > 0) {
+    const hm = p.userHeight / 100.0;
+    return (p.userWeight / (hm * hm)).toFixed(1);
+  }
+  if (p.userBmi !== undefined && p.userBmi !== null) {
+    return Number(p.userBmi).toFixed(1);
+  }
+  return "--";
+}
+
+function getConditionFlags(patient) {
+  const conds = Array.isArray(patient.userConditions)
+    ? patient.userConditions
+    : [];
+  const hasHtn = conds.includes("Hypertension");
+  const hasDm = conds.includes("Diabetes");
+  let label = "Unassigned";
+  if (hasHtn && hasDm) label = "Comorbid (Both)";
+  else if (hasHtn) label = "Hypertension";
+  else if (hasDm) label = "Diabetes";
+  return { hasHtn, hasDm, label };
+}
+
+// Strictly adheres to MOH CPG Hypertension (2018) & T2DM (2020)
+function evaluateClinicalRisk(record, hasHtn, hasDm) {
+  if (!record) {
+    return {
+      combinedRisk: "UNKNOWN",
+      bpRisk: "UNKNOWN",
+      glucoseRisk: "UNKNOWN",
+      bpDiagnosis: "No readings recorded",
+      glucoseDiagnosis: "No readings recorded",
+      clinicalSummary: "No vital parameters logged for active diagnosis.",
+    };
+  }
+
+  let bpRisk = "UNKNOWN";
+  let bpDiagnosis = hasHtn
+    ? "No BP logged"
+    : "Not monitored (Diabetes-only profile)";
+  if (hasHtn && record.systolic != null && record.diastolic != null) {
+    const s = Number(record.systolic);
+    const d = Number(record.diastolic);
+    if (s >= 140 || d >= 90) {
+      bpRisk = "HIGH";
+      if (s >= 180 || d >= 110) bpDiagnosis = "Hypertension Stage 3 (Severe)";
+      else if (s >= 160 || d >= 100)
+        bpDiagnosis = "Hypertension Stage 2 (Moderate)";
+      else bpDiagnosis = "Hypertension Stage 1 (Mild)";
+    } else if ((s >= 120 && s <= 139) || (d >= 80 && d <= 89)) {
+      bpRisk = "MODERATE";
+      bpDiagnosis = "Prehypertension (At Risk)";
+    } else {
+      bpRisk = "LOW";
+      bpDiagnosis = "Optimal Blood Pressure";
+    }
+  }
+
+  let glucoseRisk = "UNKNOWN";
+  let glucoseDiagnosis = hasDm
+    ? "No Glucose logged"
+    : "Not monitored (Hypertension-only profile)";
+  if (hasDm && record.glucoseValue != null) {
+    const g = Number(record.glucoseValue);
+    const type = (record.glucoseType || "Fasting").trim();
+    if (g < 3.9) {
+      glucoseRisk = "HIGH";
+      glucoseDiagnosis = "Hypoglycemia Critical Alert (< 3.9 mmol/L)";
+    } else if (type === "Fasting") {
+      if (g >= 7.0) {
+        glucoseRisk = "HIGH";
+        glucoseDiagnosis = "High Fasting Glucose (Diabetic Range)";
+      } else if (g >= 5.6) {
+        glucoseRisk = "MODERATE";
+        glucoseDiagnosis = "Impaired Fasting Glucose (Pre-diabetic)";
+      } else {
+        glucoseRisk = "LOW";
+        glucoseDiagnosis = "Normal Fasting Glucose";
+      }
+    } else if (type === "Before meal") {
+      if (g >= 10.0) {
+        glucoseRisk = "HIGH";
+        glucoseDiagnosis = "Elevated Pre-prandial Glucose";
+      } else if (g > 7.0) {
+        glucoseRisk = "MODERATE";
+        glucoseDiagnosis = "Borderline Pre-prandial Glucose";
+      } else {
+        glucoseRisk = "LOW";
+        glucoseDiagnosis = "Optimal Pre-prandial Glucose";
+      }
+    } else {
+      if (g >= 11.1) {
+        glucoseRisk = "HIGH";
+        glucoseDiagnosis = "High Post-prandial Glucose (Diabetic Range)";
+      } else if (g >= 7.8) {
+        glucoseRisk = "MODERATE";
+        glucoseDiagnosis = "Impaired Glucose Tolerance";
+      } else {
+        glucoseRisk = "LOW";
+        glucoseDiagnosis = "Normal Post-prandial Glucose";
+      }
+    }
+  }
+
+  let combinedRisk = "UNKNOWN";
+  let clinicalSummary = "No active parameters to evaluate.";
+  if (bpRisk === "HIGH" || glucoseRisk === "HIGH") {
+    combinedRisk = "HIGH";
+    clinicalSummary =
+      "High clinical risk detected in one or more vital parameters.";
+  } else if (bpRisk === "MODERATE" && glucoseRisk === "MODERATE") {
+    combinedRisk = "HIGH";
+    clinicalSummary =
+      "Both BP and glucose are moderately elevated. Combined cardiovascular risk escalated to High per MOH CPG.";
+  } else if (bpRisk === "MODERATE" || glucoseRisk === "MODERATE") {
+    combinedRisk = "MODERATE";
+    clinicalSummary =
+      "Moderate risk: Single parameter exceeds clinical target range.";
+  } else if (bpRisk === "LOW" && glucoseRisk === "LOW") {
+    combinedRisk = "LOW";
+    clinicalSummary =
+      "All active recorded parameters are within optimal targets.";
+  } else if (bpRisk !== "UNKNOWN" || glucoseRisk !== "UNKNOWN") {
+    combinedRisk = bpRisk !== "UNKNOWN" ? bpRisk : glucoseRisk;
+    clinicalSummary = "Evaluated based on single active diagnostic metric.";
+  }
+
+  return {
+    combinedRisk,
+    bpRisk,
+    glucoseRisk,
+    bpDiagnosis,
+    glucoseDiagnosis,
+    clinicalSummary,
+  };
+}
+
+function renderTrafficLightHtml(riskLevel) {
+  const r = (riskLevel || "UNKNOWN").toUpperCase();
+  const badgeClass =
+    r === "HIGH"
+      ? "badge-high"
+      : r === "MODERATE"
+        ? "badge-moderate"
+        : r === "LOW"
+          ? "badge-low"
+          : "badge-neutral";
+  const label = r === "UNKNOWN" ? "NO DATA" : r;
+  return `
+    <div class="inline-flex items-center gap-1.5">
+      <span class="clinical-traffic-light" title="${escapeHtml(label)}">
+        <span class="clinical-dot low ${r === "LOW" ? "active" : ""}"></span>
+        <span class="clinical-dot moderate ${r === "MODERATE" ? "active" : ""}"></span>
+        <span class="clinical-dot high ${r === "HIGH" ? "active" : ""}"></span>
+      </span>
+      <span class="badge-clinical ${badgeClass}">${escapeHtml(label)}</span>
+    </div>
+  `;
+}
+
+// =========================================================================
+// 5. AUTHENTICATION & DOCTOR CODE GENERATION
+// =========================================================================
+function switchAuthTab(mode) {
+  hideAuthBanner();
+  if (mode === "login") {
+    tabLogin.className =
+      "py-1.5 text-xs font-bold rounded bg-white text-slate-900 shadow-xs border border-slate-200 transition";
+    tabRegister.className =
+      "py-1.5 text-xs font-semibold rounded text-slate-600 hover:text-slate-900 transition";
+    loginForm.classList.remove("hidden");
+    registerForm.classList.add("hidden");
+  } else {
+    tabRegister.className =
+      "py-1.5 text-xs font-bold rounded bg-white text-slate-900 shadow-xs border border-slate-200 transition";
+    tabLogin.className =
+      "py-1.5 text-xs font-semibold rounded text-slate-600 hover:text-slate-900 transition";
+    registerForm.classList.remove("hidden");
+    loginForm.classList.add("hidden");
+  }
+}
+
+tabLogin.addEventListener("click", () => switchAuthTab("login"));
+tabRegister.addEventListener("click", () => switchAuthTab("register"));
+
+async function generateUniqueDoctorCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  for (let attempt = 0; attempt < 8; attempt++) {
+    let suffix = "";
+    for (let i = 0; i < 6; i++) {
+      suffix += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    const code = `DR-${suffix}`;
+    const snap = await getDocs(
+      query(
+        collection(db, "doctors"),
+        where("doctorCode", "==", code),
+        limit(1),
+      ),
+    );
+    if (snap.empty) return code;
+  }
+  return `DR-${Date.now().toString().slice(-6)}`;
+}
+
+registerForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  hideAuthBanner();
+
+  if (firebaseConfig.apiKey.startsWith("REPLACE_")) {
+    showAuthBanner("Please paste your Firebase Web credentials into app.js.");
+    return;
+  }
+
+  const fullName = el("reg-name").value.trim();
+  const email = el("reg-email").value.trim();
+  const password = el("reg-password").value;
+  const clinicName = el("reg-clinic").value.trim();
+  const mmcNumber = el("reg-mmc").value.trim();
+  const btn = el("btn-register");
+
+  btn.disabled = true;
+  btn.textContent = "Submitting Registration...";
+
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, email, password);
+    const doctorCode = await generateUniqueDoctorCode();
+
+    await setDoc(doc(db, "doctors", cred.user.uid), {
+      doctorId: cred.user.uid,
+      fullName,
+      email,
+      clinicName,
+      mmcNumber,
+      doctorCode,
+      role: "doctor",
+      status: "Pending",
+      createdAt: new Date().toISOString(),
+    });
+
+    await sendEmailVerification(cred.user);
+    await signOut(auth);
+
+    switchAuthTab("login");
+    showAuthBanner(
+      `Registration submitted. Doctor Code assigned: ${doctorCode}. A verification link has been sent to ${email}. Upon email verification, the Hospital Credentialing Office must authorize status to Verified before login.`,
+      "success",
+    );
+    registerForm.reset();
+  } catch (err) {
+    showAuthBanner(err.message || "Registration request failed.");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Submit Registration";
+  }
+});
+
+loginForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  hideAuthBanner();
+
+  if (firebaseConfig.apiKey.startsWith("REPLACE_")) {
+    showAuthBanner("Please paste your Firebase Web credentials into app.js.");
+    return;
+  }
+
+  const email = el("login-email").value.trim();
+  const password = el("login-password").value;
+  const btn = el("btn-login");
+
+  btn.disabled = true;
+  btn.textContent = "Authenticating...";
+
+  try {
+    await signInWithEmailAndPassword(auth, email, password);
+  } catch (err) {
+    showAuthBanner(
+      err.message || "Authentication failed. Please verify credentials.",
+    );
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Authenticate & Access Dashboard";
+  }
+});
+
+btnResendVerification.addEventListener("click", async () => {
+  if (!unverifiedUserPendingResend) return;
+  try {
+    await sendEmailVerification(unverifiedUserPendingResend);
+    showAuthBanner(
+      "Verification link dispatched to practitioner email inbox.",
+      "success",
+    );
+  } catch (err) {
+    showAuthBanner(err.message || "Unable to dispatch verification email.");
+  }
+});
+
+el("btn-forgot-password").addEventListener("click", async () => {
+  let email = el("login-email").value.trim();
+  if (!email) {
+    email = window.prompt("Enter registered practitioner email:")?.trim() || "";
+  }
+  if (!email) return;
+  try {
+    await sendPasswordResetEmail(auth, email);
+    showAuthBanner(`Password reset protocol sent to ${email}.`, "success");
+  } catch (err) {
+    showAuthBanner(err.message || "Unable to execute password reset.");
+  }
+});
+
+el("btn-logout").addEventListener("click", async () => {
+  await signOut(auth);
+});
+
+// =========================================================================
+// 6. SUPER ADMIN AUTHENTICATION & CREDENTIALING WORKSTATION
+// =========================================================================
+el("btn-open-admin-auth").addEventListener("click", () => {
+  el("admin-modal-error").classList.add("hidden");
+  el("admin-auth-input").value = "";
+  el("admin-auth-password").value = "";
+  adminLoginModal.classList.remove("hidden");
+});
+
+el("btn-close-admin-modal").addEventListener("click", () => {
+  adminLoginModal.classList.add("hidden");
+});
+
+adminLoginModal.addEventListener("click", (e) => {
+  if (e.target === adminLoginModal) adminLoginModal.classList.add("hidden");
+});
+
+el("admin-login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = el("admin-auth-input").value.trim();
+  const password = el("admin-auth-password").value;
+  const errBox = el("admin-modal-error");
+  errBox.classList.add("hidden");
+
+  const isMasterKey = MASTER_ADMIN_PASSKEYS.includes(input);
+
+  try {
+    if (isMasterKey) {
+      try {
+        await signInWithEmailAndPassword(
+          auth,
+          DEFAULT_SUPER_ADMIN_EMAIL,
+          DEFAULT_SUPER_ADMIN_PASS,
+        );
+      } catch (err) {
+        if (
+          err.code === "auth/user-not-found" ||
+          err.code === "auth/invalid-credential"
+        ) {
+          await createUserWithEmailAndPassword(
+            auth,
+            DEFAULT_SUPER_ADMIN_EMAIL,
+            DEFAULT_SUPER_ADMIN_PASS,
+          );
+        } else {
+          throw err;
+        }
+      }
+    } else {
+      if (!input.includes("@")) {
+        throw new Error("Enter a valid administrator email or master passkey.");
+      }
+      await signInWithEmailAndPassword(auth, input, password);
+    }
+
+    isSuperAdminSession = true;
+    adminLoginModal.classList.add("hidden");
+    enterSuperAdminSection();
+    showToast("Hospital Super Admin session initialized.", "success");
+  } catch (err) {
+    errBox.textContent = err.message || "Authorization rejected.";
+    errBox.classList.remove("hidden");
+  }
+});
+
+function enterSuperAdminSection() {
+  authSection.classList.add("hidden");
+  portalSection.classList.add("hidden");
+  adminSection.classList.remove("hidden");
+
+  startAdminDoctorsListener();
+}
+
+el("btn-exit-admin").addEventListener("click", async () => {
+  cleanupAdminListener();
+  isSuperAdminSession = false;
+  adminSection.classList.add("hidden");
+  authSection.classList.remove("hidden");
+  await signOut(auth);
+});
+
+el("btn-admin-refresh").addEventListener("click", () => {
+  renderAdminDoctorsTable();
+  showToast("Practitioner queue refreshed.", "info");
+});
+
+function cleanupAdminListener() {
+  if (adminDoctorsSub) {
+    adminDoctorsSub();
+    adminDoctorsSub = null;
+  }
+}
+
+function startAdminDoctorsListener() {
+  cleanupAdminListener();
+  adminDoctorsSub = onSnapshot(collection(db, "doctors"), (snapshot) => {
+    allDoctorsList = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+    allDoctorsList.sort((a, b) => {
+      const da = parseDate(a.createdAt)?.getTime() || 0;
+      const dbTime = parseDate(b.createdAt)?.getTime() || 0;
+      return dbTime - da;
+    });
+    renderAdminDoctorsTable();
+  });
+}
+
+el("admin-filter-pending").addEventListener("click", () =>
+  switchAdminFilter("pending"),
+);
+el("admin-filter-verified").addEventListener("click", () =>
+  switchAdminFilter("verified"),
+);
+el("admin-filter-all").addEventListener("click", () =>
+  switchAdminFilter("all"),
+);
+el("admin-search").addEventListener("input", renderAdminDoctorsTable);
+
+function switchAdminFilter(filter) {
+  adminFilterMode = filter;
+  const tabs = [
+    { id: "admin-filter-pending", key: "pending" },
+    { id: "admin-filter-verified", key: "verified" },
+    { id: "admin-filter-all", key: "all" },
+  ];
+  tabs.forEach((t) => {
+    const btn = el(t.id);
+    if (t.key === filter) {
+      btn.className =
+        "px-2.5 py-1 text-xs font-bold rounded bg-white text-slate-900 shadow-xs border border-slate-200";
+    } else {
+      btn.className =
+        "px-2.5 py-1 text-xs font-semibold rounded text-slate-600 hover:text-slate-900";
+    }
+  });
+  renderAdminDoctorsTable();
+}
+
+function renderAdminDoctorsTable() {
+  const pendingCount = allDoctorsList.filter(
+    (d) => (d.status || "Pending") === "Pending",
+  ).length;
+  const verifiedCount = allDoctorsList.filter(
+    (d) => d.status === "Verified",
+  ).length;
+
+  el("admin-stat-pending").textContent = String(pendingCount);
+  el("admin-stat-verified").textContent = String(verifiedCount);
+  el("admin-stat-total").textContent = String(allDoctorsList.length);
+
+  const search = el("admin-search").value.trim().toLowerCase();
+
+  const filtered = allDoctorsList.filter((docItem) => {
+    const st = docItem.status || "Pending";
+    if (adminFilterMode === "pending" && st !== "Pending") return false;
+    if (adminFilterMode === "verified" && st !== "Verified") return false;
+
+    if (search) {
+      const name = (docItem.fullName || "").toLowerCase();
+      const email = (docItem.email || "").toLowerCase();
+      const clinic = (docItem.clinicName || "").toLowerCase();
+      const mmc = (docItem.mmcNumber || "").toLowerCase();
+      const code = (docItem.doctorCode || "").toLowerCase();
+      if (
+        !name.includes(search) &&
+        !email.includes(search) &&
+        !clinic.includes(search) &&
+        !mmc.includes(search) &&
+        !code.includes(search)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const tbody = el("admin-doctors-table-body");
+  if (filtered.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="6" class="py-8 text-center text-slate-400 font-medium">
+          No practitioner records matching queue filter "${escapeHtml(adminFilterMode)}".
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = filtered
+    .map((d) => {
+      const st = d.status || "Pending";
+      const badgeClass =
+        st === "Verified"
+          ? "badge-verified"
+          : st === "Pending"
+            ? "badge-pending"
+            : "badge-high";
+
+      return `
+        <tr>
+          <td>
+            <div class="font-bold text-slate-900">${escapeHtml(d.fullName || "Practitioner")}</div>
+            <div class="text-[11px] text-slate-500 font-mono">${escapeHtml(d.email || "")}</div>
+          </td>
+          <td class="font-medium text-slate-800">${escapeHtml(d.clinicName || "--")}</td>
+          <td>
+            <div class="font-mono font-bold text-slate-900">${escapeHtml(d.mmcNumber || "--")}</div>
+            <a
+              href="https://mmc.gov.my/"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-[10px] font-semibold text-sky-800 hover:underline"
+            >
+              Verify MMC Registry &rarr;
+            </a>
+          </td>
+          <td>
+            <span class="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200">
+              ${escapeHtml(d.doctorCode || "--")}
+            </span>
+          </td>
+          <td>
+            <span class="badge-clinical ${badgeClass}">${escapeHtml(st)}</span>
+          </td>
+          <td class="text-right space-x-1.5 whitespace-nowrap">
+            ${
+              st === "Pending" || st === "Suspended" || st === "Rejected"
+                ? `
+                <button
+                  type="button"
+                  data-admin-verify="${escapeHtml(d.id)}"
+                  data-doc-name="${escapeHtml(d.fullName)}"
+                  class="btn-clinical-success py-1 px-2.5 text-[11px]"
+                >
+                  Approve &amp; Verify
+                </button>
+                <button
+                  type="button"
+                  data-admin-reject="${escapeHtml(d.id)}"
+                  data-doc-name="${escapeHtml(d.fullName)}"
+                  class="btn-clinical-danger py-1 px-2.5 text-[11px]"
+                >
+                  Reject
+                </button>
+              `
+                : `
+                <button
+                  type="button"
+                  data-admin-suspend="${escapeHtml(d.id)}"
+                  data-doc-name="${escapeHtml(d.fullName)}"
+                  class="btn-clinical-secondary py-1 px-2.5 text-[11px] text-amber-800 border-amber-300 hover:bg-amber-50"
+                >
+                  Suspend Access
+                </button>
+              `
+            }
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  tbody.querySelectorAll("[data-admin-verify]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const docId = btn.dataset.adminVerify;
+      const name = btn.dataset.docName;
+      btn.disabled = true;
+      try {
+        await updateDoc(doc(db, "doctors", docId), {
+          status: "Verified",
+          verifiedAt: new Date().toISOString(),
+        });
+        showToast(
+          `Credentials verified for Dr. ${name}. Access unlocked.`,
+          "success",
+        );
+      } catch (err) {
+        showToast(`Verification write failed: ${err.message}`, "alert");
+        btn.disabled = false;
+      }
+    });
+  });
+
+  tbody.querySelectorAll("[data-admin-reject]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const docId = btn.dataset.adminReject;
+      const name = btn.dataset.docName;
+      if (!confirm(`Reject registration request for Dr. ${name}?`)) return;
+      btn.disabled = true;
+      try {
+        await updateDoc(doc(db, "doctors", docId), {
+          status: "Rejected",
+          rejectedAt: new Date().toISOString(),
+        });
+        showToast(`Account rejected for Dr. ${name}.`, "info");
+      } catch (err) {
+        showToast(`Action failed: ${err.message}`, "alert");
+        btn.disabled = false;
+      }
+    });
+  });
+
+  tbody.querySelectorAll("[data-admin-suspend]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const docId = btn.dataset.adminSuspend;
+      const name = btn.dataset.docName;
+      if (!confirm(`Revoke clinical portal privileges for Dr. ${name}?`))
+        return;
+      btn.disabled = true;
+      try {
+        await updateDoc(doc(db, "doctors", docId), {
+          status: "Suspended",
+          suspendedAt: new Date().toISOString(),
+        });
+        showToast(`Access suspended for Dr. ${name}.`, "info");
+      } catch (err) {
+        showToast(`Action failed: ${err.message}`, "alert");
+        btn.disabled = false;
+      }
+    });
+  });
+}
+
+// =========================================================================
+// 7. AUTH STATE OBSERVER & PORTAL INITIALIZATION
+// =========================================================================
+onAuthStateChanged(auth, async (user) => {
+  cleanupPortalListeners();
+
+  if (!user) {
+    currentDoctor = null;
+    isSuperAdminSession = false;
+    authSection.classList.remove('hidden');
+    portalSection.classList.add('hidden');
+    adminSection.classList.add('hidden');
+    return;
+  }
+
+  // NOTE: Super Admin must be checked FIRST so unverified admin accounts never get locked out!
+  if (isSuperAdminSession || (user.email && user.email.includes('admin'))) {
+    isSuperAdminSession = true;
+    enterSuperAdminSection();
+    return;
+  }
+
+  try {
+    await user.reload();
+  } catch (_) {}
+
+  if (!user.emailVerified) {
+    unverifiedUserPendingResend = user;
+    showAuthBanner(
+      'Practitioner email unverified. Access to confidential clinical records requires verified email delivery.',
+      'warning',
+      true
+    );
+    await signOut(auth);
+    return;
+  }
+
+  try {
+    const docSnap = await getDoc(doc(db, 'doctors', user.uid));
+    if (!docSnap.exists()) {
+      showAuthBanner('No authorized practitioner profile registered for this credential.');
+      await signOut(auth);
+      return;
+    }
+
+    const docData = docSnap.data();
+    if (docData.status !== 'Verified') {
+      showAuthBanner(
+        `Credentialing status: ${docData.status || 'Pending'}. Regulatory authorization by the Hospital Super Admin is required prior to portal access.`,
+        'warning'
+      );
+      await signOut(auth);
+      return;
+    }
+
+    currentDoctor = { id: docSnap.id, ...docData };
+    enterVerifiedPortal();
+  } catch (err) {
+    showAuthBanner(`Authorization check failed: ${err.message}`);
+    await signOut(auth);
+  }
+});
+
+function enterVerifiedPortal() {
+  hideAuthBanner();
+  authSection.classList.add("hidden");
+  adminSection.classList.add("hidden");
+  portalSection.classList.remove("hidden");
+
+  el("nav-doctor-name").textContent =
+    currentDoctor.fullName || "Medical Practitioner";
+  el("nav-clinic-name").textContent =
+    currentDoctor.clinicName || "Clinical Institution";
+  el("nav-doctor-code").textContent = currentDoctor.doctorCode || "DR-CODE";
+
+  switchPortalTab("patients");
+  startIdleAutoLogout();
+  startLinkedPatientsListener();
+  startAlertsInboxListener();
+}
+
+function cleanupPortalListeners() {
+  if (unlinkedPatientsSub) {
+    unlinkedPatientsSub();
+    unlinkedPatientsSub = null;
+  }
+  if (alertsSub) {
+    alertsSub();
+    alertsSub = null;
+  }
+  stopIdleAutoLogout();
+  linkedPatientsData = [];
+  allAlerts = [];
+  knownAlertIds = new Set();
+  isInitialAlertsLoad = true;
+}
+
+// =========================================================================
+// 8. IDLE AUTO-LOGOUT (15 MINUTES)
+// =========================================================================
+function resetIdleTimer() {
+  idleSecondsRemaining = IDLE_LIMIT_SECONDS;
+}
+
+function startIdleAutoLogout() {
+  stopIdleAutoLogout();
+  resetIdleTimer();
+  const events = ["mousemove", "mousedown", "keydown", "touchstart", "scroll"];
+  events.forEach((ev) =>
+    window.addEventListener(ev, resetIdleTimer, { passive: true }),
+  );
+
+  idleIntervalId = setInterval(async () => {
+    idleSecondsRemaining--;
+    const mins = String(Math.floor(idleSecondsRemaining / 60)).padStart(2, "0");
+    const secs = String(idleSecondsRemaining % 60).padStart(2, "0");
+    el("idle-countdown-label").textContent = `IDLE: ${mins}:${secs}`;
+
+    if (idleSecondsRemaining <= 0) {
+      stopIdleAutoLogout();
+      await signOut(auth);
+      showToast(
+        "Session terminated due to security inactivity timeout.",
+        "alert",
+      );
+    }
+  }, 1000);
+}
+
+function stopIdleAutoLogout() {
+  if (idleIntervalId) {
+    clearInterval(idleIntervalId);
+    idleIntervalId = null;
+  }
+  const events = ["mousemove", "mousedown", "keydown", "touchstart", "scroll"];
+  events.forEach((ev) => window.removeEventListener(ev, resetIdleTimer));
+}
+
+// =========================================================================
+// 9. PORTAL TAB NAVIGATION & QR CODE MODAL
+// =========================================================================
+function switchPortalTab(tab) {
+  if (tab === "patients") {
+    viewPatients.classList.remove("hidden");
+    viewPatientDetail.classList.add("hidden");
+    viewAlerts.classList.add("hidden");
+    navTabPatients.className =
+      "px-3 py-1 rounded text-xs font-bold bg-white text-slate-900 shadow-xs transition";
+    navTabAlerts.className =
+      "px-3 py-1 rounded text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5";
+  } else if (tab === "detail") {
+    viewPatients.classList.add("hidden");
+    viewPatientDetail.classList.remove("hidden");
+    viewAlerts.classList.add("hidden");
+  } else if (tab === "alerts") {
+    viewPatients.classList.add("hidden");
+    viewPatientDetail.classList.add("hidden");
+    viewAlerts.classList.remove("hidden");
+    navTabAlerts.className =
+      "px-3 py-1 rounded text-xs font-bold bg-white text-slate-900 shadow-xs transition flex items-center gap-1.5";
+    navTabPatients.className =
+      "px-3 py-1 rounded text-xs font-semibold text-slate-300 hover:text-white transition";
+  }
+}
+
+navTabPatients.addEventListener("click", () => switchPortalTab("patients"));
+navTabAlerts.addEventListener("click", () => switchPortalTab("alerts"));
+el("btn-back-to-patients").addEventListener("click", () =>
+  switchPortalTab("patients"),
+);
+
+el("btn-open-qr").addEventListener("click", () => {
+  const code = currentDoctor?.doctorCode || "";
+  el("qr-modal-code").textContent = code;
+  qrCodeContainer.innerHTML = "";
+  if (code && window.QRCode) {
+    new window.QRCode(qrCodeContainer, {
+      text: code,
+      width: 160,
+      height: 160,
+      colorDark: "#09131f",
+      colorLight: "#ffffff",
+    });
+  }
+  qrModal.classList.remove("hidden");
+});
+
+el("btn-close-qr").addEventListener("click", () =>
+  qrModal.classList.add("hidden"),
+);
+qrModal.addEventListener("click", (e) => {
+  if (e.target === qrModal) qrModal.classList.add("hidden");
+});
+
+el("btn-copy-code").addEventListener("click", async () => {
+  const code = currentDoctor?.doctorCode || "";
+  try {
+    await navigator.clipboard.writeText(code);
+    showToast(`Practitioner Code ${code} copied to clipboard.`, "success");
+  } catch (_) {
+    showToast(`Practitioner Code: ${code}`);
+  }
+});
+
+// =========================================================================
+// 10. LINKED PATIENTS REGISTRY (REAL-TIME STREAM)
+// =========================================================================
+function startLinkedPatientsListener() {
+  const q = query(
+    collection(db, "users"),
+    where("linkedDoctorId", "==", currentDoctor.id),
+  );
+
+  unlinkedPatientsSub = onSnapshot(q, async (snapshot) => {
+    const activePatients = snapshot.docs
+      .map((d) => ({ uid: d.id, ...d.data() }))
+      .filter((p) => p.doctorShareConsent === true);
+
+    const enriched = await Promise.all(
+      activePatients.map(async (patient) => {
+        const { hasHtn, hasDm } = getConditionFlags(patient);
+        let latestRecord = null;
+        try {
+          const recSnap = await getDocs(
+            query(
+              collection(db, "users", patient.uid, "health_records"),
+              orderBy("recordTime", "desc"),
+              limit(10),
+            ),
+          );
+          const recs = recSnap.docs.map((rd) => ({ id: rd.id, ...rd.data() }));
+          latestRecord =
+            recs.find((r) => {
+              const hasBp = r.systolic != null && r.diastolic != null;
+              const hasGlu = r.glucoseValue != null;
+              if (hasHtn && hasDm) return hasBp || hasGlu;
+              if (hasHtn) return hasBp;
+              if (hasDm) return hasGlu;
+              return false;
+            }) || null;
+        } catch (e) {
+          console.warn("Could not read latest record for", patient.uid, e);
+        }
+
+        const assessment = evaluateClinicalRisk(latestRecord, hasHtn, hasDm);
+        return { patient, latestRecord, assessment };
+      }),
+    );
+
+    linkedPatientsData = enriched;
+    renderPatientsDashboard();
+  });
+}
+
+el("patient-search").addEventListener("input", renderPatientsDashboard);
+el("filter-risk").addEventListener("change", renderPatientsDashboard);
+el("filter-condition").addEventListener("change", renderPatientsDashboard);
+
+function renderPatientsDashboard() {
+  const search = el("patient-search").value.trim().toLowerCase();
+  const riskFilter = el("filter-risk").value;
+  const condFilter = el("filter-condition").value;
+
+  let highCount = 0;
+  let modCount = 0;
+  for (const item of linkedPatientsData) {
+    if (item.assessment.combinedRisk === "HIGH") highCount++;
+    else if (item.assessment.combinedRisk === "MODERATE") modCount++;
+  }
+
+  el("stat-total-patients").textContent = String(linkedPatientsData.length);
+  el("stat-high-risk").textContent = String(highCount);
+  el("stat-mod-risk").textContent = String(modCount);
+
+  const filtered = linkedPatientsData.filter(({ patient, assessment }) => {
+    const { label } = getConditionFlags(patient);
+    const name = (patient.userName || "").toLowerCase();
+    const email = (patient.userEmail || "").toLowerCase();
+
+    if (search && !name.includes(search) && !email.includes(search))
+      return false;
+    if (riskFilter !== "ALL" && assessment.combinedRisk !== riskFilter)
+      return false;
+    if (condFilter !== "ALL" && label !== condFilter) return false;
+    return true;
+  });
+
+  const tbody = el("patients-table-body");
+  if (filtered.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="6" class="py-8 text-center text-slate-400 font-medium">
+          ${
+            linkedPatientsData.length === 0
+              ? "No active linked patient records. Provide your Doctor Code or QR to link patients."
+              : "No patient records match the applied filters."
+          }
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = filtered
+    .map(({ patient, latestRecord, assessment }) => {
+      const { hasHtn, hasDm, label } = getConditionFlags(patient);
+      const age = computeAgeFromPatient(patient);
+      const bmi = computeBmiFromPatient(patient);
+      const lastDate = latestRecord
+        ? formatDateTime(latestRecord.recordTime)
+        : "No vitals logged";
+
+      const subTags = [];
+      if (hasHtn && patient.hypertensionStage)
+        subTags.push(patient.hypertensionStage);
+      if (hasDm && patient.diabetesType) subTags.push(patient.diabetesType);
+
+      return `
+        <tr>
+          <td>
+            <div class="font-bold text-slate-900">${escapeHtml(patient.userName || "Patient")}</div>
+            <div class="text-[11px] font-mono text-slate-500">${escapeHtml(patient.userEmail || "")}</div>
+          </td>
+          <td>${renderTrafficLightHtml(assessment.combinedRisk)}</td>
+          <td>
+            <div class="font-semibold text-slate-800">${escapeHtml(label)}</div>
+            <div class="text-[11px] text-slate-500 font-medium">${escapeHtml(subTags.join(" • "))}</div>
+          </td>
+          <td>
+            <span class="font-mono font-semibold">${escapeHtml(age)}y</span>
+            <span class="text-slate-400 text-[11px]"> / </span>
+            <span class="text-slate-600 font-mono text-[11px]">BMI ${escapeHtml(bmi)}</span>
+          </td>
+          <td class="font-mono text-xs text-slate-600">${escapeHtml(lastDate)}</td>
+          <td class="text-right whitespace-nowrap">
+            <button
+              type="button"
+              data-open-patient="${escapeHtml(patient.uid)}"
+              class="btn-clinical-secondary py-1 px-2.5 text-[11px]"
+            >
+              Examine Record &rarr;
+            </button>
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  tbody.querySelectorAll("[data-open-patient]").forEach((btn) => {
+    btn.addEventListener("click", () =>
+      openPatientDetail(btn.dataset.openPatient),
+    );
+  });
+}
+
+// =========================================================================
+// 11. READ-ONLY PATIENT DETAILS, CHARTS & PDF SUMMARY EXPORT
+// =========================================================================
+async function openPatientDetail(patientId) {
+  switchPortalTab("detail");
+  el("detail-profile-card").innerHTML =
+    '<div class="flex items-center gap-2 text-xs text-slate-500 py-4"><span class="spinner"></span><span>Loading patient clinical record...</span></div>';
+
+  try {
+    const pSnap = await getDoc(doc(db, "users", patientId));
+    if (!pSnap.exists()) {
+      showToast("Patient record unavailable or unlinked.", "alert");
+      switchPortalTab("patients");
+      return;
+    }
+
+    const patient = { uid: pSnap.id, ...pSnap.data() };
+    if (
+      patient.linkedDoctorId !== currentDoctor.id ||
+      !patient.doctorShareConsent
+    ) {
+      showToast(
+        "Patient data sharing permission is no longer active.",
+        "alert",
+      );
+      switchPortalTab("patients");
+      return;
+    }
+
+    const { hasHtn, hasDm, label } = getConditionFlags(patient);
+
+    const [recSnap, medSnap, logSnap] = await Promise.all([
+      getDocs(
+        query(
+          collection(db, "users", patientId, "health_records"),
+          orderBy("recordTime", "asc"),
+        ),
+      ),
+      getDocs(collection(db, "users", patientId, "medications")),
+      getDocs(collection(db, "users", patientId, "adherence_logs")),
+    ]);
+
+    const rawRecords = recSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const records = rawRecords.filter((r) => {
+      const hasBp = r.systolic != null && r.diastolic != null;
+      const hasGlu = r.glucoseValue != null;
+      if (hasHtn && hasDm) return hasBp || hasGlu;
+      if (hasHtn) return hasBp;
+      if (hasDm) return hasGlu;
+      return false;
+    });
+
+    const medications = medSnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((m) => m.isActive === true)
+      .filter((m) => {
+        if (m.medCondition === "Hypertension") return hasHtn;
+        if (m.medCondition === "Diabetes") return hasDm;
+        return hasHtn || hasDm;
+      });
+
+    const adherenceLogs = logSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const latestRecord =
+      records.length > 0 ? records[records.length - 1] : null;
+    const latestAssessment = evaluateClinicalRisk(latestRecord, hasHtn, hasDm);
+
+    selectedPatientDetail = {
+      patient,
+      records,
+      medications,
+      adherenceLogs,
+      assessment: latestAssessment,
+    };
+
+    renderPatientDetailView();
+  } catch (err) {
+    showToast(`Failed to load patient records: ${err.message}`, "alert");
+    switchPortalTab("patients");
+  }
+}
+
+function renderPatientDetailView() {
+  const { patient, records, medications, adherenceLogs, assessment } =
+    selectedPatientDetail;
+  const { hasHtn, hasDm, label } = getConditionFlags(patient);
+  const age = computeAgeFromPatient(patient);
+  const bmi = computeBmiFromPatient(patient);
+
+  el("detail-profile-card").innerHTML = `
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <h2 class="text-base font-bold text-slate-900">${escapeHtml(patient.userName)}</h2>
+          ${renderTrafficLightHtml(assessment.combinedRisk)}
+          <span class="text-[11px] font-mono text-slate-500">${escapeHtml(patient.userEmail)}</span>
+        </div>
+        <div class="flex flex-wrap gap-x-4 gap-y-1 mt-1.5 text-xs text-slate-700 font-medium">
+          <span>DOB: <strong class="font-mono">${escapeHtml(formatShortDate(patient.dateOfBirth))}</strong> (${escapeHtml(age)}y)</span>
+          <span>Gender: <strong>${escapeHtml(patient.userGender || "--")}</strong></span>
+          <span>Weight/Height: <strong class="font-mono">${escapeHtml(patient.userWeight ?? "--")} kg / ${escapeHtml(patient.userHeight ?? "--")} cm</strong> (BMI <strong class="font-mono">${escapeHtml(bmi)}</strong>)</span>
+          <span>Diagnosis: <strong>${escapeHtml(label)}</strong>
+            ${hasHtn && patient.hypertensionStage ? ` [${escapeHtml(patient.hypertensionStage)}]` : ""}
+            ${hasDm && patient.diabetesType ? ` [${escapeHtml(patient.diabetesType)}]` : ""}
+          </span>
+        </div>
+      </div>
+      <div class="p-2.5 rounded bg-emerald-50 border border-emerald-200 text-xs shrink-0">
+        <span class="text-[10px] font-bold text-emerald-800 uppercase block">Emergency ICE Contact</span>
+        <span class="font-mono font-bold text-emerald-950">${escapeHtml(patient.emergencyContact || "Not provided")}</span>
+      </div>
+    </div>
+  `;
+
+  el("detail-bp-chart-card").classList.toggle("hidden", !hasHtn);
+  el("detail-glucose-chart-card").classList.toggle("hidden", !hasDm);
+  el("detail-combined-chart-card").classList.toggle(
+    "hidden",
+    !(hasHtn && hasDm),
+  );
+
+  renderDetailCharts(records, hasHtn, hasDm);
+
+  let lowCnt = 0,
+    modCnt = 0,
+    highCnt = 0;
+  records.forEach((r) => {
+    const a = evaluateClinicalRisk(r, hasHtn, hasDm);
+    if (a.combinedRisk === "HIGH") highCnt++;
+    else if (a.combinedRisk === "MODERATE") modCnt++;
+    else if (a.combinedRisk === "LOW") lowCnt++;
+  });
+
+  el("detail-risk-insights").innerHTML = `
+    <div class="clinical-card-header pb-2 mb-2">
+      <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900">Clinical Risk Grading Distribution</h3>
+      <span class="text-[10px] text-slate-500 font-mono">${records.length} evaluations</span>
+    </div>
+    <div class="grid grid-cols-3 gap-2 mb-3 text-center">
+      <div class="p-2 rounded bg-emerald-50 border border-emerald-200">
+        <span class="text-[10px] font-bold uppercase text-emerald-800">Low Tier</span>
+        <p class="text-lg font-mono font-bold text-emerald-900">${lowCnt}</p>
+      </div>
+      <div class="p-2 rounded bg-amber-50 border border-amber-200">
+        <span class="text-[10px] font-bold uppercase text-amber-800">Moderate</span>
+        <p class="text-lg font-mono font-bold text-amber-900">${modCnt}</p>
+      </div>
+      <div class="p-2 rounded bg-red-50 border border-red-200">
+        <span class="text-[10px] font-bold uppercase text-red-800">High Tier</span>
+        <p class="text-lg font-mono font-bold text-red-900">${highCnt}</p>
+      </div>
+    </div>
+    <div class="p-2.5 rounded bg-slate-50 border border-slate-200 text-xs space-y-1">
+      <p class="font-bold text-slate-800 text-[11px] uppercase tracking-wider">Active Guideline Target Status</p>
+      ${hasHtn ? `<p><span class="text-slate-500">Hypertension CPG:</span> <strong class="text-slate-900">${escapeHtml(assessment.bpDiagnosis)}</strong></p>` : ""}
+      ${hasDm ? `<p><span class="text-slate-500">T2DM CPG SMBG:</span> <strong class="text-slate-900">${escapeHtml(assessment.glucoseDiagnosis)}</strong></p>` : ""}
+      <p class="text-slate-600 pt-1 text-[11px] border-t border-slate-200">${escapeHtml(assessment.clinicalSummary)}</p>
+    </div>
+  `;
+
+  let taken = 0,
+    missed = 0,
+    skipped = 0;
+  adherenceLogs.forEach((l) => {
+    if (l.status === "Taken") taken++;
+    else if (l.status === "Missed") missed++;
+    else if (l.status === "Skipped") skipped++;
+  });
+  const totalDoses = taken + missed + skipped;
+  const adhPct = totalDoses > 0 ? Math.round((taken / totalDoses) * 100) : 100;
+
+  el("detail-medications").innerHTML = `
+    <div class="clinical-card-header pb-2 mb-2">
+      <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900">Active Regimen &amp; Adherence</h3>
+      <span class="badge-clinical badge-low font-mono">${adhPct}% (${taken}/${totalDoses || 0})</span>
+    </div>
+    <div class="space-y-1.5 max-h-48 overflow-y-auto">
+      ${
+        medications.length === 0
+          ? '<p class="text-xs text-slate-400 py-3 text-center">No active medication records listed.</p>'
+          : medications
+              .map(
+                (m) => `
+          <div class="p-2 rounded bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs">
+            <div>
+              <span class="font-bold text-slate-900">${escapeHtml(m.medName)}</span>
+              <span class="font-mono text-slate-700">${escapeHtml(m.medDosage)}${escapeHtml(m.medDosageUnit)}</span>
+              <p class="text-[11px] text-slate-500">${escapeHtml(m.medCondition)} &bull; ${escapeHtml(m.medFrequency)} @ ${escapeHtml(m.medReminderTime)}</p>
+            </div>
+            <span class="badge-clinical badge-neutral text-[10px]">${escapeHtml(m.medType || "Oral")}</span>
+          </div>`,
+              )
+              .join("")
+      }
+    </div>
+  `;
+
+  const newestFirst = [...records].reverse();
+  el("detail-readings-count").textContent = `${newestFirst.length} records`;
+  el("detail-readings-body").innerHTML =
+    newestFirst.length === 0
+      ? '<tr><td colspan="7" class="py-6 text-center text-slate-400">No longitudinal vitals logged yet.</td></tr>'
+      : newestFirst
+          .map((r) => {
+            const a = evaluateClinicalRisk(r, hasHtn, hasDm);
+            return `
+              <tr>
+                <td class="font-mono font-medium text-slate-700">${escapeHtml(formatDateTime(r.recordTime))}</td>
+                <td class="text-slate-600 text-[11px]">${escapeHtml(r.period || "--")}</td>
+                <td class="font-mono font-bold text-slate-900">${
+                  hasHtn && r.systolic != null
+                    ? `${r.systolic}/${r.diastolic}`
+                    : "--"
+                }</td>
+                <td class="font-mono text-slate-600">${hasHtn && r.pulse != null ? r.pulse : "--"}</td>
+                <td class="font-mono font-bold text-slate-900">${
+                  hasDm && r.glucoseValue != null ? `${r.glucoseValue}` : "--"
+                }</td>
+                <td class="text-slate-600 text-[11px]">${
+                  hasDm && r.glucoseType ? escapeHtml(r.glucoseType) : "--"
+                }</td>
+                <td>${renderTrafficLightHtml(a.combinedRisk)}</td>
+              </tr>
+            `;
+          })
+          .join("");
+}
+
+function renderDetailCharts(records, hasHtn, hasDm) {
+  Object.keys(chartInstances).forEach((k) => {
+    if (chartInstances[k]) {
+      chartInstances[k].destroy();
+      chartInstances[k] = null;
+    }
+  });
+
+  const chartDefaultOptions = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: {
+        position: "top",
+        labels: { boxWidth: 10, font: { size: 10, family: "Inter" } },
+      },
+    },
+    scales: {
+      x: {
+        grid: { color: "#f1f5f9" },
+        ticks: { font: { size: 9, family: "Inter" } },
+      },
+      y: {
+        grid: { color: "#f1f5f9" },
+        ticks: { font: { size: 9, family: "JetBrains Mono" } },
+      },
+    },
+  };
+
+  if (hasHtn) {
+    const bpRecs = records.filter(
+      (r) => r.systolic != null && r.diastolic != null,
+    );
+    chartInstances.bp = new window.Chart(el("chart-bp"), {
+      type: "line",
+      data: {
+        labels: bpRecs.map((r) => formatShortDate(r.recordTime)),
+        datasets: [
+          {
+            label: "Systolic (mmHg)",
+            data: bpRecs.map((r) => r.systolic),
+            borderColor: "#0284c7",
+            backgroundColor: "#0284c7",
+            borderWidth: 1.8,
+            pointRadius: 2.5,
+            tension: 0.15,
+          },
+          {
+            label: "Diastolic (mmHg)",
+            data: bpRecs.map((r) => r.diastolic),
+            borderColor: "#475569",
+            backgroundColor: "#475569",
+            borderWidth: 1.8,
+            pointRadius: 2.5,
+            tension: 0.15,
+          },
+          {
+            label: "140 Target Ref",
+            data: bpRecs.map(() => 140),
+            borderColor: "#dc2626",
+            borderDash: [4, 4],
+            pointRadius: 0,
+            borderWidth: 1.2,
+          },
+        ],
+      },
+      options: chartDefaultOptions,
+    });
+  }
+
+  if (hasDm) {
+    const gluRecs = records.filter((r) => r.glucoseValue != null);
+    const pointColors = gluRecs.map((r) => {
+      if (r.glucoseType === "Fasting") return "#0f766e";
+      if (r.glucoseType === "Before meal") return "#d97706";
+      return "#be185d";
+    });
+
+    chartInstances.glucose = new window.Chart(el("chart-glucose"), {
+      type: "line",
+      data: {
+        labels: gluRecs.map(
+          (r) =>
+            `${formatShortDate(r.recordTime)} (${r.glucoseType || "Fasting"})`,
+        ),
+        datasets: [
+          {
+            label: "Glucose (mmol/L)",
+            data: gluRecs.map((r) => r.glucoseValue),
+            borderColor: "#0284c7",
+            pointBackgroundColor: pointColors,
+            pointBorderColor: pointColors,
+            pointRadius: 3.5,
+            borderWidth: 1.5,
+            tension: 0.15,
+          },
+          {
+            label: "7.0 Fasting Ref",
+            data: gluRecs.map(() => 7.0),
+            borderColor: "#dc2626",
+            borderDash: [4, 4],
+            pointRadius: 0,
+            borderWidth: 1.2,
+          },
+        ],
+      },
+      options: chartDefaultOptions,
+    });
+  }
+
+  if (hasHtn && hasDm) {
+    const paired = records.filter(
+      (r) => r.systolic != null && r.glucoseValue != null,
+    );
+    chartInstances.combined = new window.Chart(el("chart-combined"), {
+      type: "line",
+      data: {
+        labels: paired.map((r) => formatShortDate(r.recordTime)),
+        datasets: [
+          {
+            label: "Systolic BP (mmHg)",
+            data: paired.map((r) => r.systolic),
+            borderColor: "#0284c7",
+            borderWidth: 1.8,
+            pointRadius: 2.5,
+            tension: 0.15,
+          },
+          {
+            label: "Glucose x10 (mmol/L * 10)",
+            data: paired.map((r) => Number(r.glucoseValue) * 10),
+            borderColor: "#be185d",
+            borderWidth: 1.8,
+            pointRadius: 2.5,
+            tension: 0.15,
+          },
+        ],
+      },
+      options: chartDefaultOptions,
+    });
+  }
+}
+
+// Export Institutional Patient Summary PDF
+el("btn-export-patient-pdf").addEventListener("click", () => {
+  if (!selectedPatientDetail || !window.jspdf) return;
+  const { patient, records, medications, adherenceLogs, assessment } =
+    selectedPatientDetail;
+  const { hasHtn, hasDm, label } = getConditionFlags(patient);
+  const { jsPDF } = window.jspdf;
+  const docPdf = new jsPDF();
+
+  docPdf.setFontSize(14);
+  docPdf.text("ChronicCare Clinical Decision Support - Patient Summary", 14, 16);
+  docPdf.setFontSize(9);
+  docPdf.text(
+    `Clinician: ${currentDoctor.fullName} | Institution: ${currentDoctor.clinicName}`,
+    14,
+    22,
+  );
+  docPdf.text(
+    `Generated: ${new Date().toLocaleString("en-MY")} (Hospital Informatics Tier)`,
+    14,
+    27,
+  );
+
+  docPdf.setDrawColor(200, 200, 200);
+  docPdf.line(14, 30, 196, 30);
+
+  docPdf.setFontSize(10);
+  docPdf.text(
+    `Patient: ${patient.userName}  |  Age: ${computeAgeFromPatient(patient)}y  |  Sex: ${
+      patient.userGender || "-"
+    }  |  BMI: ${computeBmiFromPatient(patient)}`,
+    14,
+    37,
+  );
+  docPdf.text(
+    `Diagnosis: ${label}  |  CPG Risk Grade: ${assessment.combinedRisk}  |  ICE Contact: ${
+      patient.emergencyContact || "None"
+    }`,
+    14,
+    43,
+  );
+
+  const taken = adherenceLogs.filter((l) => l.status === "Taken").length;
+  const totalLogs = adherenceLogs.length;
+  const adhRate = totalLogs > 0 ? Math.round((taken / totalLogs) * 100) : 100;
+  docPdf.text(
+    `Active Prescriptions: ${medications.length}  |  Reported Adherence: ${adhRate}% (${taken}/${totalLogs} doses)`,
+    14,
+    49,
+  );
+
+  const headers = [
+    [
+      "Timestamp",
+      "Period",
+      "BP (mmHg)",
+      "Pulse",
+      "Glucose (mmol/L)",
+      "Type",
+      "Risk Grade",
+    ],
+  ];
+  const rows = [...records].reverse().map((r) => {
+    const a = evaluateClinicalRisk(r, hasHtn, hasDm);
+    return [
+      formatDateTime(r.recordTime),
+      r.period || "-",
+      hasHtn && r.systolic != null ? `${r.systolic}/${r.diastolic}` : "-",
+      hasHtn && r.pulse != null ? String(r.pulse) : "-",
+      hasDm && r.glucoseValue != null ? `${r.glucoseValue}` : "-",
+      hasDm && r.glucoseType ? r.glucoseType : "-",
+      a.combinedRisk,
+    ];
+  });
+
+  docPdf.autoTable({
+    head: headers,
+    body: rows,
+    startY: 54,
+    styles: { fontSize: 7.5, cellPadding: 2 },
+    headStyles: { fillColor: [15, 36, 56], textColor: 255 },
+  });
+
+  const safeName = (patient.userName || "Patient").replace(
+    /[^a-zA-Z0-9]/g,
+    "_",
+  );
+  docPdf.save(`ChronicCare_Clinical_${safeName}.pdf`);
+  showToast("Patient summary document generated.", "success");
+});
+
+// =========================================================================
+// 12. HIGH-RISK ALERT INBOX TRIAGE & IN-PORTAL TOASTS
+// =========================================================================
+function startAlertsInboxListener() {
+  const q = query(
+    collection(db, "doctor_alerts"),
+    where("doctorId", "==", currentDoctor.id),
+  );
+
+  alertsSub = onSnapshot(q, (snapshot) => {
+    const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+    list.sort((a, b) => {
+      const da = parseDate(a.createdAt)?.getTime() || 0;
+      const dbTime = parseDate(b.createdAt)?.getTime() || 0;
+      return dbTime - da;
+    });
+
+    if (!isInitialAlertsLoad) {
+      snapshot.docChanges().forEach((change) => {
+        if (change.type === "added") {
+          const data = change.doc.data();
+          const st = data.status === "Sent" ? "New" : data.status;
+          if (
+            !knownAlertIds.has(change.doc.id) &&
+            (st === "New" || st === "Sent")
+          ) {
+            const vitals = [];
+            if (data.systolic)
+              vitals.push(`BP ${data.systolic}/${data.diastolic} mmHg`);
+            if (data.glucoseValue != null)
+              vitals.push(`Glucose ${data.glucoseValue} mmol/L`);
+            showToast(
+              `ACUTE ALERT: ${data.patientName} (${vitals.join(", ")})`,
+              "alert",
+            );
+          }
+        }
+      });
+    } else {
+      const newCountInitial = list.filter(
+        (a) => a.status === "Sent" || a.status === "New",
+      ).length;
+      if (newCountInitial > 0) {
+        showToast(
+          `Notice: ${newCountInitial} acute high-risk alert(s) pending practitioner triage.`,
+          "alert",
+        );
+      }
+    }
+
+    list.forEach((a) => knownAlertIds.add(a.id));
+    isInitialAlertsLoad = false;
+    allAlerts = list;
+    renderAlertsInbox();
+  });
+}
+
+el("alert-status-filter").addEventListener("change", renderAlertsInbox);
+
+function renderAlertsInbox() {
+  const openCount = allAlerts.filter(
+    (a) => a.status === "Sent" || a.status === "New" || a.status === "Seen",
+  ).length;
+  const unreadNewCount = allAlerts.filter(
+    (a) => a.status === "Sent" || a.status === "New",
+  ).length;
+
+  el("stat-open-alerts").textContent = String(openCount);
+  if (unreadNewCount > 0) {
+    navAlertBadge.textContent = String(unreadNewCount);
+    navAlertBadge.classList.remove("hidden");
+  } else {
+    navAlertBadge.classList.add("hidden");
+  }
+
+  const filter = el("alert-status-filter").value;
+  const filtered = allAlerts.filter((a) => {
+    const portalStatus = a.status === "Sent" ? "New" : a.status;
+    if (filter === "ALL") return true;
+    return portalStatus === filter;
+  });
+
+  const container = el("alerts-inbox-list");
+  if (filtered.length === 0) {
+    container.innerHTML = `
+      <div class="clinical-card p-6 text-center text-slate-400 text-xs">
+        No active clinical alerts in selected triage category.
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = filtered
+    .map((a) => {
+      const portalStatus = a.status === "Sent" ? "New" : a.status;
+      const badgeClass =
+        portalStatus === "Resolved"
+          ? "badge-resolved"
+          : portalStatus === "Reviewed"
+            ? "badge-reviewed"
+            : portalStatus === "Seen"
+              ? "badge-seen"
+              : "badge-new";
+
+      const vitals = [];
+      if (a.systolic != null)
+        vitals.push(`BP: ${a.systolic}/${a.diastolic} mmHg`);
+      if (a.glucoseValue != null) {
+        vitals.push(
+          `Glucose: ${a.glucoseValue} mmol/L (${a.glucoseType || "Fasting"})`,
+        );
+      }
+
+      return `
+        <div class="clinical-card p-3.5 space-y-2.5">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-slate-900">${escapeHtml(a.patientName || "Patient")}</span>
+                <span class="badge-clinical ${badgeClass}">${escapeHtml(portalStatus)}</span>
+                <span class="badge-clinical badge-high font-mono">${escapeHtml(a.riskLevel || "HIGH")}</span>
+              </div>
+              <p class="text-[11px] text-slate-500 font-mono mt-0.5">
+                ${escapeHtml(a.patientCondition || "")} &bull; Transmitted: ${escapeHtml(formatDateTime(a.createdAt))}
+              </p>
+            </div>
+            <button
+              type="button"
+              data-jump-patient="${escapeHtml(a.patientId)}"
+              class="btn-clinical-secondary py-1 px-2.5 text-[11px]"
+            >
+              Examine Chart &rarr;
+            </button>
+          </div>
+
+          <div class="p-2.5 rounded bg-red-50/70 border border-red-200 text-xs space-y-0.5">
+            <p class="font-mono font-bold text-red-950">${escapeHtml(vitals.join("   &bull;   ") || "Acute Critical Elevation")}</p>
+            ${
+              a.symptomNote
+                ? `<p class="text-red-900 text-[11px]">Patient reported note: "${escapeHtml(a.symptomNote)}"</p>`
+                : ""
+            }
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-2 items-end pt-1">
+            <div class="md:col-span-3">
+              <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-600 mb-0.5">
+                Clinical Review &amp; Follow-Up Orders
+              </label>
+              <textarea
+                id="notes-${escapeHtml(a.id)}"
+                rows="1"
+                placeholder="Document clinical guidance, medication modification, or hospital referral..."
+                class="clinical-textarea text-xs py-1.5"
+              >${escapeHtml(a.doctorNotes || "")}</textarea>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <select
+                id="status-${escapeHtml(a.id)}"
+                class="clinical-select py-1.5 text-xs font-semibold"
+              >
+                <option value="New" ${portalStatus === "New" ? "selected" : ""}>New</option>
+                <option value="Seen" ${portalStatus === "Seen" ? "selected" : ""}>Seen</option>
+                <option value="Reviewed" ${portalStatus === "Reviewed" ? "selected" : ""}>Reviewed</option>
+                <option value="Resolved" ${portalStatus === "Resolved" ? "selected" : ""}>Resolved</option>
+              </select>
+              <button
+                type="button"
+                data-save-alert="${escapeHtml(a.id)}"
+                class="btn-clinical-primary py-1.5 px-3 text-xs whitespace-nowrap shrink-0"
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  container.querySelectorAll("[data-jump-patient]").forEach((btn) => {
+    btn.addEventListener("click", () =>
+      openPatientDetail(btn.dataset.jumpPatient),
+    );
+  });
+
+  container.querySelectorAll("[data-save-alert]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const alertId = btn.dataset.saveAlert;
+      const newStatus = el(`status-${alertId}`).value;
+      const notes = el(`notes-${alertId}`).value.trim();
+
+      btn.disabled = true;
+      btn.textContent = "Saving...";
+      try {
+        await updateDoc(doc(db, "doctor_alerts", alertId), {
+          status: newStatus === "New" ? "Sent" : newStatus,
+          doctorNotes: notes,
+          updatedAt: new Date().toISOString(),
+        });
+        showToast(`Triage status updated to "${newStatus}".`, "success");
+      } catch (err) {
+        showToast(`Update rejected: ${err.message}`, "alert");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Save";
+      }
+    });
+  });
+}
+
+
+===== FILE: C:\Users\Darmen\AndroidStudioProjects\chronic_care_app\lib\clinician_portal\codebase_snapshot.txt =====
+
+===== FILE: C:\Users\Darmen\AndroidStudioProjects\chronic_care_app\lib\clinician_portal\index.html =====
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sugarbeat Management | Portal</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body class="min-h-screen bg-slate-100 text-slate-900 antialiased">
+    <!-- Fixed In-Portal Toast Container -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <!-- =========================================================================
+1. AUTHENTICATION / ACCESS GATEWAY
+       ========================================================================= -->
+    <section
+      id="auth-section"
+      class="min-h-screen flex flex-col justify-between p-4 sm:p-6 bg-slate-900 text-slate-100"
+    >
+      <div class="max-w-md w-full mx-auto my-auto">
+        <!-- Top Bar -->
+        <div
+          class="mb-5 flex items-center justify-between border-b border-slate-800 pb-3"
+        >
+          <div class="flex items-center gap-2.5">
+            <!-- New Heartbeat / Pulse Logo -->
+            <div
+              class="w-8 h-8 rounded bg-sky-600 flex items-center justify-center text-white shadow-sm"
+            >
+              <svg
+                class="w-5 h-5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M3 12h4l2.5-6 4 12 2.5-6H21"
+                />
+              </svg>
+            </div>
+            <div>
+              <h1 class="text-sm font-bold text-white tracking-wide uppercase">
+                Sugarbeat Management
+              </h1>
+              <p class="text-[10px] text-slate-400 uppercase tracking-widest">
+                Health Tracking &amp; Management
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Auth Card -->
+        <div
+          class="bg-white text-slate-900 rounded-md border border-slate-300 shadow-md overflow-hidden"
+        >
+          <div
+            class="bg-slate-50 border-b border-slate-200 px-5 py-3 flex items-center justify-between"
+          >
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
+              <span
+                class="text-xs font-bold uppercase tracking-wider text-slate-700"
+                >Account Access</span
+              >
+            </div>
+          </div>
+
+          <div class="p-5">
+            <!-- Login / Register Tab Switcher -->
+            <div
+              class="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded border border-slate-200 mb-4"
+            >
+              <button
+                id="tab-login"
+                type="button"
+                class="py-1.5 text-xs font-bold rounded bg-white text-slate-900 shadow-xs border border-slate-200 transition"
+              >
+                Sign In
+              </button>
+              <button
+                id="tab-register"
+                type="button"
+                class="py-1.5 text-xs font-semibold rounded text-slate-600 hover:text-slate-900 transition"
+              >
+                Register
+              </button>
+            </div>
+
+            <!-- Status / Error Notification Banner -->
+            <div
+              id="auth-banner"
+              class="hidden mb-4 p-3 rounded text-xs font-medium leading-relaxed"
+            >
+              <p id="auth-banner-text"></p>
+              <button
+                id="btn-resend-verification"
+                type="button"
+                class="hidden mt-1.5 underline font-bold text-sky-700 hover:text-sky-900"
+              >
+                Resend Verification Email
+              </button>
+            </div>
+
+            <!-- LOGIN FORM -->
+            <form id="login-form" class="space-y-3.5">
+              <div>
+                <label
+                  class="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1"
+                >
+                  Email
+                </label>
+                <input
+                  id="login-email"
+                  type="email"
+                  required
+                  placeholder="doctor@moh.gov.my"
+                  class="clinical-input"
+                />
+              </div>
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label
+                    class="text-[11px] font-bold text-slate-700 uppercase tracking-wider"
+                  >
+                    Password
+                  </label>
+                  <button
+                    id="btn-forgot-password"
+                    type="button"
+                    class="text-[11px] font-semibold text-sky-700 hover:underline"
+                  >
+                    Forgot?
+                  </button>
+                </div>
+                <div class="relative">
+                  <input
+                    id="login-password"
+                    type="password"
+                    required
+                    placeholder="••••••••"
+                    class="clinical-input pr-10"
+                  />
+                  <button
+                    type="button"
+                    data-toggle-password="login-password"
+                    class="absolute inset-y-0 right-0 px-2.5 flex items-center text-slate-400 hover:text-slate-700"
+                    aria-label="Toggle password visibility"
+                  >
+                    <svg
+                      class="w-4 h-4 icon-eye"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"
+                      />
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                      />
+                    </svg>
+                    <svg
+                      class="w-4 h-4 icon-eye-off hidden"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88"
+                      />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <button
+                id="btn-login"
+                type="submit"
+                class="w-full btn-clinical-primary py-2 text-xs uppercase tracking-wider"
+              >
+                Sign In
+              </button>
+            </form>
+
+            <!-- REGISTRATION FORM -->
+            <form id="register-form" class="hidden space-y-3">
+              <div>
+                <label
+                  class="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1"
+                >
+                  Full Name (with Title)
+                </label>
+                <input
+                  id="reg-name"
+                  type="text"
+                  required
+                  placeholder="Dr. Siti Aminah binti Yusof"
+                  class="clinical-input"
+                />
+              </div>
+              <div>
+                <label
+                  class="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1"
+                >
+                  Official Email
+                </label>
+                <input
+                  id="reg-email"
+                  type="email"
+                  required
+                  placeholder="doctor@hospital.gov.my"
+                  class="clinical-input"
+                />
+              </div>
+              <div>
+                <label
+                  class="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1"
+                >
+                  Password (min 8 characters)
+                </label>
+                <div class="relative">
+                  <input
+                    id="reg-password"
+                    type="password"
+                    minlength="8"
+                    required
+                    placeholder="Min 8 characters"
+                    class="clinical-input pr-10"
+                  />
+                  <button
+                    type="button"
+                    data-toggle-password="reg-password"
+                    class="absolute inset-y-0 right-0 px-2.5 flex items-center text-slate-400 hover:text-slate-700"
+                    aria-label="Toggle password visibility"
+                  >
+                    <svg
+                      class="w-4 h-4 icon-eye"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"
+                      />
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                      />
+                    </svg>
+                    <svg
+                      class="w-4 h-4 icon-eye-off hidden"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88"
+                      />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label
+                  class="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1"
+                >
+                  Hospital / Health Clinic (Klinik Kesihatan)
+                </label>
+                <input
+                  id="reg-clinic"
+                  type="text"
+                  required
+                  placeholder="Klinik Kesihatan Cheras"
+                  class="clinical-input"
+                />
+              </div>
+              <div>
+                <label
+                  class="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1"
+                >
+                  MMC Registration Number
+                </label>
+                <input
+                  id="reg-mmc"
+                  type="text"
+                  required
+                  placeholder="e.g. 52391"
+                  class="clinical-input font-mono"
+                />
+              </div>
+              <div
+                class="p-2.5 rounded bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-normal"
+              >
+                Notice: Account status will initialize as
+                <strong>Pending</strong>. Access to patient records requires
+                verified email and approval.
+              </div>
+              <button
+                id="btn-register"
+                type="submit"
+                class="w-full btn-clinical-primary py-2 text-xs uppercase tracking-wider"
+              >
+                Register
+              </button>
+            </form>
+          </div>
+
+          <div
+            class="bg-slate-50 border-t border-slate-200 px-5 py-2.5 flex items-center justify-end text-[11px]"
+          >
+            <button
+              id="btn-open-admin-auth"
+              type="button"
+              class="font-bold text-sky-800 hover:text-sky-950 hover:underline flex items-center gap-1"
+            >
+              <svg
+                class="w-3.5 h-3.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"
+                />
+              </svg>
+              Admin Sign In
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div
+        class="text-center text-[10px] text-slate-500 uppercase tracking-widest pt-4 border-t border-slate-800"
+      >
+        Sugarbeat Management &bull; Authorized Personnel Only
+      </div>
+    </section>
+
+    <!-- =========================================================================
+2. SUPER ADMIN AUTHENTICATION DIALOG (Modal)
+       ========================================================================= -->
+    <div
+      id="admin-login-modal"
+      class="hidden fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4"
+    >
+      <div
+        class="bg-white rounded border border-slate-300 max-w-sm w-full p-5 shadow-xl text-slate-900"
+      >
+        <div
+          class="flex justify-between items-center pb-2.5 mb-3 border-b border-slate-200"
+        >
+          <div>
+            <h3
+              class="text-xs font-bold uppercase tracking-wider text-slate-900"
+            >
+              Admin Sign In
+            </h3>
+            <p class="text-[10px] text-slate-500">
+              Account Approval &amp; Management
+            </p>
+          </div>
+          <button
+            id="btn-close-admin-modal"
+            type="button"
+            class="text-slate-400 hover:text-slate-700 text-sm font-bold px-1"
+          >
+            ✕
+          </button>
+        </div>
+
+        <form id="admin-login-form" class="space-y-3">
+          <div>
+            <label
+              class="block text-[11px] font-bold text-slate-700 uppercase mb-1"
+            >
+              Admin Identifier or Master Passkey
+            </label>
+            <input
+              id="admin-auth-input"
+              type="text"
+              required
+              placeholder="admin123 or admin@sugarbeat.my"
+              class="clinical-input"
+            />
+          </div>
+          <div>
+            <label
+              class="block text-[11px] font-bold text-slate-700 uppercase mb-1"
+            >
+              Password (optional if using passkey)
+            </label>
+            <div class="relative">
+              <input
+                id="admin-auth-password"
+                type="password"
+                placeholder="Optional with passkey"
+                class="clinical-input pr-10"
+              />
+              <button
+                type="button"
+                data-toggle-password="admin-auth-password"
+                class="absolute inset-y-0 right-0 px-2.5 flex items-center text-slate-400 hover:text-slate-700"
+                aria-label="Toggle password visibility"
+              >
+                <svg
+                  class="w-4 h-4 icon-eye"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"
+                  />
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                  />
+                </svg>
+                <svg
+                  class="w-4 h-4 icon-eye-off hidden"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88"
+                  />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div
+            id="admin-modal-error"
+            class="hidden p-2 rounded bg-red-50 border border-red-200 text-[11px] text-red-700 font-medium"
+          ></div>
+          <button
+            type="submit"
+            class="w-full btn-clinical-primary py-2 text-xs uppercase tracking-wider"
+          >
+            Sign In as Admin
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- =========================================================================
+3. SUPER ADMIN WORKSTATION
+       ========================================================================= -->
+    <section
+      id="admin-section"
+      class="hidden min-h-screen flex flex-col bg-slate-100"
+    >
+      <!-- Admin Header -->
+      <header class="clinical-header px-4 py-2.5">
+        <div class="max-w-7xl mx-auto flex items-center justify-between gap-4">
+          <div class="flex items-center gap-3">
+            <span
+              class="px-2 py-0.5 rounded bg-sky-900 text-sky-200 border border-sky-700 text-[10px] font-bold uppercase tracking-wider"
+            >
+              Admin
+            </span>
+            <div>
+              <h1 class="text-xs font-bold text-white uppercase tracking-wider">
+                Practitioner Management
+              </h1>
+              <p class="text-[10px] text-slate-400">
+                Malaysian Medical Council (MMC) Registry Triage
+              </p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button
+              id="btn-admin-refresh"
+              type="button"
+              class="btn-clinical-secondary py-1 px-2.5 text-xs text-white bg-slate-800 border-slate-700 hover:bg-slate-700"
+              title="Refresh Registry"
+            >
+              Refresh
+            </button>
+            <button
+              id="btn-exit-admin"
+              type="button"
+              class="btn-clinical-secondary py-1 px-2.5 text-xs text-white bg-slate-800 border-slate-700 hover:bg-slate-700"
+            >
+              Exit Admin Session
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Admin Workstation Body -->
+      <main class="flex-1 max-w-7xl w-full mx-auto p-4 space-y-3">
+        <!-- High-Density Metrics Strip -->
+        <div class="grid grid-cols-3 gap-3">
+          <div class="clinical-card p-3 border-l-4 border-l-amber-500">
+            <p
+              class="text-[10px] font-bold uppercase tracking-wider text-slate-500"
+            >
+              Pending Review
+            </p>
+            <p
+              id="admin-stat-pending"
+              class="text-xl font-bold font-mono text-slate-900 mt-0.5"
+            >
+              0
+            </p>
+          </div>
+          <div class="clinical-card p-3 border-l-4 border-l-emerald-600">
+            <p
+              class="text-[10px] font-bold uppercase tracking-wider text-slate-500"
+            >
+              Verified Practitioners
+            </p>
+            <p
+              id="admin-stat-verified"
+              class="text-xl font-bold font-mono text-slate-900 mt-0.5"
+            >
+              0
+            </p>
+          </div>
+          <div class="clinical-card p-3 border-l-4 border-l-slate-600">
+            <p
+              class="text-[10px] font-bold uppercase tracking-wider text-slate-500"
+            >
+              Total Registered
+            </p>
+            <p
+              id="admin-stat-total"
+              class="text-xl font-bold font-mono text-slate-900 mt-0.5"
+            >
+              0
+            </p>
+          </div>
+        </div>
+
+        <!-- Action & Filter Bar -->
+        <div
+          class="clinical-card p-2.5 flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between"
+        >
+          <div class="relative flex-1">
+            <input
+              id="admin-search"
+              type="text"
+              placeholder="Search practitioner by name, email, MMC number or Doctor Code..."
+              class="clinical-input pl-8 py-1.5 text-xs"
+            />
+            <svg
+              class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 104.5 4.5a7.5 7.5 0 0012.15 12.15z"
+              />
+            </svg>
+          </div>
+
+          <div
+            class="flex items-center gap-1 bg-slate-100 p-0.5 rounded border border-slate-200 shrink-0"
+          >
+            <button
+              id="admin-filter-pending"
+              type="button"
+              class="px-2.5 py-1 text-xs font-bold rounded bg-white text-slate-900 shadow-xs border border-slate-200"
+            >
+              Pending Review
+            </button>
+            <button
+              id="admin-filter-verified"
+              type="button"
+              class="px-2.5 py-1 text-xs font-semibold rounded text-slate-600 hover:text-slate-900"
+            >
+              Verified
+            </button>
+            <button
+              id="admin-filter-all"
+              type="button"
+              class="px-2.5 py-1 text-xs font-semibold rounded text-slate-600 hover:text-slate-900"
+            >
+              All Practitioners
+            </button>
+          </div>
+        </div>
+
+        <!-- Verification Queue Table -->
+        <div class="clinical-card overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="clinical-table">
+              <thead>
+                <tr>
+                  <th>Practitioner Name &amp; Contact</th>
+                  <th>Institution / Clinic</th>
+                  <th>MMC Number</th>
+                  <th>Doctor Code</th>
+                  <th>Status</th>
+                  <th class="text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody id="admin-doctors-table-body">
+                <tr>
+                  <td colspan="6" class="py-8 text-center text-slate-400">
+                    Loading practitioner registration queue...
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </main>
+    </section>
+
+    <!-- =========================================================================
+4. VERIFIED CLINICIAN WORKSTATION
+       ========================================================================= -->
+    <section
+      id="portal-section"
+      class="hidden min-h-screen flex flex-col bg-slate-100"
+    >
+      <!-- Top Navigation Bar -->
+      <header class="clinical-header px-4 py-2 sticky top-0 z-30 shadow-xs">
+        <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
+          <!-- Practitioner Identifier -->
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div
+              class="w-7 h-7 rounded bg-sky-600 text-white flex items-center justify-center shrink-0"
+            >
+              <svg
+                class="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M3 12h4l2.5-6 4 12 2.5-6H21"
+                />
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span
+                  id="nav-doctor-name"
+                  class="text-xs font-bold text-white truncate"
+                  >Dr. Medical Practitioner</span
+                >
+                <span class="badge-clinical badge-verified text-[9px] py-0"
+                  >Verified</span
+                >
+              </div>
+              <p
+                id="nav-clinic-name"
+                class="text-[10px] text-slate-400 truncate"
+              >
+                Hospital / Health Center
+              </p>
+            </div>
+          </div>
+
+          <!-- Center View Tabs -->
+          <nav
+            class="flex items-center gap-1 bg-slate-800 p-0.5 rounded border border-slate-700"
+          >
+            <button
+              id="nav-tab-patients"
+              type="button"
+              class="px-3 py-1 rounded text-xs font-bold bg-white text-slate-900 shadow-xs transition"
+            >
+              Linked Patients
+            </button>
+            <button
+              id="nav-tab-alerts"
+              type="button"
+              class="px-3 py-1 rounded text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5"
+            >
+              <span>High-Risk Alerts</span>
+              <span
+                id="nav-alert-badge"
+                class="hidden px-1.5 py-0.2 rounded bg-red-600 text-white font-mono text-[9px] font-bold"
+                >0</span
+              >
+            </button>
+          </nav>
+
+          <!-- Right Utilities: Code/QR, Idle Timer, Logout -->
+          <div class="flex items-center gap-2 shrink-0">
+            <button
+              id="btn-open-qr"
+              type="button"
+              class="btn-clinical-secondary py-1 px-2.5 text-xs text-slate-200 bg-slate-800 border-slate-700 hover:bg-slate-700 font-mono"
+              title="Display Doctor Link Code"
+            >
+              <span id="nav-doctor-code">DR-XXXXXX</span>
+            </button>
+
+            <span
+              id="idle-countdown-label"
+              class="hidden md:inline-block font-mono text-[10px] text-slate-400 px-2 py-1 rounded bg-slate-800/60 border border-slate-800"
+              title="Security idle auto-logout"
+            >
+              IDLE: 15:00
+            </span>
+
+            <button
+              id="btn-logout"
+              type="button"
+              class="btn-clinical-secondary py-1 px-2.5 text-xs text-rose-300 bg-rose-950/40 border-rose-900 hover:bg-rose-900/40"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Workstation Workspace -->
+      <main class="flex-1 max-w-7xl w-full mx-auto p-4 space-y-3">
+        <!-- =====================================================================
+           VIEW A: LINKED PATIENTS REGISTRY
+           ===================================================================== -->
+        <div id="view-patients" class="space-y-3">
+          <!-- Compact KPI Header Strip -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div class="clinical-card p-3 border-l-4 border-l-slate-700">
+              <span
+                class="text-[10px] font-bold uppercase tracking-wider text-slate-500"
+                >Active Linked Patients</span
+              >
+              <p
+                id="stat-total-patients"
+                class="text-xl font-bold font-mono text-slate-900 mt-0.5"
+              >
+                0
+              </p>
+            </div>
+            <div class="clinical-card p-3 border-l-4 border-l-red-600">
+              <span
+                class="text-[10px] font-bold uppercase tracking-wider text-red-700"
+                >High Risk</span
+              >
+              <p
+                id="stat-high-risk"
+                class="text-xl font-bold font-mono text-red-700 mt-0.5"
+              >
+                0
+              </p>
+            </div>
+            <div class="clinical-card p-3 border-l-4 border-l-amber-500">
+              <span
+                class="text-[10px] font-bold uppercase tracking-wider text-amber-700"
+                >Moderate Risk</span
+              >
+              <p
+                id="stat-mod-risk"
+                class="text-xl font-bold font-mono text-amber-700 mt-0.5"
+              >
+                0
+              </p>
+            </div>
+            <div class="clinical-card p-3 border-l-4 border-l-sky-600">
+              <span
+                class="text-[10px] font-bold uppercase tracking-wider text-sky-700"
+                >Pending Alerts</span
+              >
+              <p
+                id="stat-open-alerts"
+                class="text-xl font-bold font-mono text-sky-700 mt-0.5"
+              >
+                0
+              </p>
+            </div>
+          </div>
+
+          <!-- Filter & Search Panel -->
+          <div
+            class="clinical-card p-2.5 flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between"
+          >
+            <div class="relative flex-1">
+              <input
+                id="patient-search"
+                type="text"
+                placeholder="Search active patients by name or registered email..."
+                class="clinical-input pl-8 py-1.5 text-xs"
+              />
+              <svg
+                class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 104.5 4.5a7.5 7.5 0 0012.15 12.15z"
+                />
+              </svg>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <select
+                id="filter-risk"
+                class="clinical-select py-1.5 text-xs font-semibold"
+              >
+                <option value="ALL">All Risk Grades</option>
+                <option value="HIGH">High Risk</option>
+                <option value="MODERATE">Moderate Risk</option>
+                <option value="LOW">Low Risk</option>
+              </select>
+
+              <select
+                id="filter-condition"
+                class="clinical-select py-1.5 text-xs font-semibold"
+              >
+                <option value="ALL">All Diagnoses</option>
+                <option value="Hypertension">Hypertension Only</option>
+                <option value="Diabetes">Diabetes Only</option>
+                <option value="Both">Comorbid (Both)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Patient Registry Table -->
+          <div class="clinical-card overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="clinical-table">
+                <thead>
+                  <tr>
+                    <th>Patient Identifier</th>
+                    <th>Risk Status</th>
+                    <th>Diagnosis &amp; Staging</th>
+                    <th>Age / Sex / BMI</th>
+                    <th>Latest Measurement</th>
+                    <th class="text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="patients-table-body">
+                  <tr>
+                    <td colspan="6" class="py-8 text-center text-slate-400">
+                      Querying linked patient records...
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- =====================================================================
+           VIEW B: READ-ONLY PATIENT DETAIL
+           ===================================================================== -->
+        <div id="view-patient-detail" class="hidden space-y-3">
+          <!-- Breadcrumb & PDF Export Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-2.5">
+            <button
+              id="btn-back-to-patients"
+              type="button"
+              class="btn-clinical-secondary py-1 px-3 text-xs"
+            >
+              &larr; Return to Patient Registry
+            </button>
+
+            <div class="flex items-center gap-2">
+              <span
+                class="text-[10px] font-bold uppercase text-slate-500 bg-slate-200 px-2 py-1 rounded"
+              >
+                READ-ONLY MODE
+              </span>
+              <button
+                id="btn-export-patient-pdf"
+                type="button"
+                class="btn-clinical-primary py-1 px-3 text-xs flex items-center gap-1.5"
+              >
+                <svg
+                  class="w-3.5 h-3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"
+                  />
+                </svg>
+                Export Summary (PDF)
+              </button>
+            </div>
+          </div>
+
+          <!-- Patient Demographics & Profile Summary Box -->
+          <div id="detail-profile-card" class="clinical-card p-4"></div>
+
+          <!-- Condition-Controlled Charts Grid -->
+          <div
+            id="detail-charts-grid"
+            class="grid grid-cols-1 lg:grid-cols-2 gap-3"
+          >
+            <div id="detail-bp-chart-card" class="clinical-card p-3">
+              <div
+                class="flex justify-between items-center pb-2 mb-2 border-b border-slate-200"
+              >
+                <div>
+                  <h3
+                    class="text-xs font-bold uppercase tracking-wider text-slate-900"
+                  >
+                    Blood Pressure Trajectory (mmHg)
+                  </h3>
+                  <p class="text-[10px] text-slate-500">
+                    Target: &lt;140/90 mmHg
+                  </p>
+                </div>
+              </div>
+              <div class="h-56">
+                <canvas id="chart-bp"></canvas>
+              </div>
+            </div>
+
+            <div id="detail-glucose-chart-card" class="clinical-card p-3">
+              <div
+                class="flex justify-between items-center pb-2 mb-2 border-b border-slate-200"
+              >
+                <div>
+                  <h3
+                    class="text-xs font-bold uppercase tracking-wider text-slate-900"
+                  >
+                    Blood Glucose Trajectory (mmol/L)
+                  </h3>
+                  <p class="text-[10px] text-slate-500">
+                    Fasting Target: 4.4–7.0 mmol/L
+                  </p>
+                </div>
+              </div>
+              <div class="h-56">
+                <canvas id="chart-glucose"></canvas>
+              </div>
+            </div>
+
+            <div
+              id="detail-combined-chart-card"
+              class="lg:col-span-2 clinical-card p-3"
+            >
+              <div
+                class="flex justify-between items-center pb-2 mb-2 border-b border-slate-200"
+              >
+                <div>
+                  <h3
+                    class="text-xs font-bold uppercase tracking-wider text-slate-900"
+                  >
+                    Comorbid Correlation: BP vs Blood Glucose
+                  </h3>
+                  <p class="text-[10px] text-slate-500">
+                    Cardiovascular compounding evaluation (Systolic BP vs
+                    Glucose x10)
+                  </p>
+                </div>
+              </div>
+              <div class="h-56">
+                <canvas id="chart-combined"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- Risk Assessment & Medication Adherence -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div id="detail-risk-insights" class="clinical-card p-3"></div>
+            <div id="detail-medications" class="clinical-card p-3"></div>
+          </div>
+
+          <!-- Full Longitudinal Reading Log -->
+          <div class="clinical-card overflow-hidden">
+            <div class="clinical-card-header py-2 px-3">
+              <h3
+                class="text-xs font-bold uppercase tracking-wider text-slate-900"
+              >
+                Longitudinal Vitals Log
+              </h3>
+              <span
+                id="detail-readings-count"
+                class="text-xs font-mono text-slate-500 font-bold"
+                >0 records</span
+              >
+            </div>
+            <div class="overflow-x-auto max-h-72">
+              <table class="clinical-table">
+                <thead class="sticky top-0 z-10">
+                  <tr>
+                    <th>Recorded Timestamp</th>
+                    <th>Period</th>
+                    <th>BP (mmHg)</th>
+                    <th>Pulse</th>
+                    <th>Glucose</th>
+                    <th>Measurement Type</th>
+                    <th>Risk Tier</th>
+                  </tr>
+                </thead>
+                <tbody id="detail-readings-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- =====================================================================
+           VIEW C: HIGH-RISK CLINICAL ALERT TRIAGE
+           ===================================================================== -->
+        <div id="view-alerts" class="hidden space-y-3">
+          <div
+            class="clinical-card p-3 flex flex-wrap items-center justify-between gap-3"
+          >
+            <div>
+              <h2
+                class="text-xs font-bold uppercase tracking-wider text-slate-900"
+              >
+                Acute Health Alert Triage Inbox
+              </h2>
+              <p class="text-[10px] text-slate-500">
+                Review patient-submitted acute alerts, evaluate symptoms, and
+                document clinical review notes.
+              </p>
+            </div>
+            <select
+              id="alert-status-filter"
+              class="clinical-select w-auto py-1.5 text-xs font-semibold"
+            >
+              <option value="ALL">All Triage Tiers</option>
+              <option value="New">New / Pending Seen</option>
+              <option value="Seen">Seen (Evaluating)</option>
+              <option value="Reviewed">Reviewed</option>
+              <option value="Resolved">Resolved</option>
+            </select>
+          </div>
+
+          <div id="alerts-inbox-list" class="space-y-2.5">
+            <div class="clinical-card p-6 text-center text-slate-400 text-xs">
+              Loading triage queue...
+            </div>
+          </div>
+        </div>
+      </main>
+    </section>
+
+    <!-- =========================================================================
+       5. DOCTOR LINK CODE & QR MODAL
+       ========================================================================= -->
+    <div
+      id="qr-modal"
+      class="hidden fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4"
+    >
+      <div
+        class="bg-white rounded border border-slate-300 max-w-xs w-full p-5 shadow-xl text-center text-slate-900"
+      >
+        <div
+          class="flex justify-between items-center pb-2 mb-3 border-b border-slate-200"
+        >
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900">
+            Practitioner Code
+          </h3>
+          <button
+            id="btn-close-qr"
+            type="button"
+            class="text-slate-400 hover:text-slate-700 text-sm font-bold px-1"
+          >
+            ✕
+          </button>
+        </div>
+        <p class="text-[11px] text-slate-600 mb-3 leading-normal">
+          Provide this code or have the patient scan the QR code via their
+          ChronicCare app to establish a verified clinical link.
+        </p>
+        <div
+          class="bg-slate-50 p-3 rounded border border-slate-200 flex flex-col items-center justify-center mb-3"
+        >
+          <div
+            id="qr-code-container"
+            class="p-2 bg-white rounded border border-slate-200"
+          ></div>
+          <p
+            id="qr-modal-code"
+            class="mt-2.5 text-lg font-mono font-bold tracking-widest text-slate-900"
+          >
+            DR-XXXXXX
+          </p>
+        </div>
+        <button
+          id="btn-copy-code"
+          type="button"
+          class="w-full btn-clinical-secondary py-1.5 text-xs font-bold"
+        >
+          Copy Practitioner Code
+        </button>
+      </div>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+    <script>
+      document.querySelectorAll("[data-toggle-password]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const input = document.getElementById(btn.dataset.togglePassword);
+          if (!input) return;
+
+          const isMasked = input.type === "password";
+          input.type = isMasked ? "text" : "password";
+
+          btn.querySelector(".icon-eye").classList.toggle("hidden", isMasked);
+          btn
+            .querySelector(".icon-eye-off")
+            .classList.toggle("hidden", !isMasked);
+        });
+      });
+    </script>
+  </body>
+</html>
+
+
+===== FILE: C:\Users\Darmen\AndroidStudioProjects\chronic_care_app\lib\clinician_portal\styles.css =====
+/* ==========================================================================
+   ChronicCare Clinical Informatics Design System
+   Architecture: High-density clinical EMR / Hospital Portal
+   Target: Clean, professional, institutional healthcare interface
+   ========================================================================== */
+
+:root {
+  /* Institutional Clinical Palette */
+  --clinical-navy-dark: #09131f;
+  --clinical-navy: #0f2438;
+  --clinical-navy-light: #1e3a5f;
+  --clinical-accent: #0284c7;
+  --clinical-accent-hover: #0369a1;
+
+  /* Neutral Surface & Borders */
+  --surface-bg: #f8fafc;
+  --surface-card: #ffffff;
+  --surface-subtle: #f1f5f9;
+  --border-strong: #cbd5e1;
+  --border-subtle: #e2e8f0;
+
+  /* Typography */
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --text-on-dark: #ffffff;
+
+  /* Medical Alert Tiers */
+  --clinical-danger-bg: #fef2f2;
+  --clinical-danger-border: #fecaca;
+  --clinical-danger-text: #991b1b;
+  --clinical-danger-dot: #dc2626;
+
+  --clinical-warning-bg: #fffbeb;
+  --clinical-warning-border: #fde68a;
+  --clinical-warning-text: #92400e;
+  --clinical-warning-dot: #d97706;
+
+  --clinical-success-bg: #f0fdf4;
+  --clinical-success-border: #bbf7d0;
+  --clinical-success-text: #166534;
+  --clinical-success-dot: #16a34a;
+
+  --clinical-neutral-bg: #f8fafc;
+  --clinical-neutral-border: #cbd5e1;
+  --clinical-neutral-text: #475569;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background-color: var(--surface-bg);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Tabular Numerals for Medical Measurements & IDs */
+.tabular-nums,
+.vital-value,
+.code-badge,
+table td {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Institutional Header Bar */
+.clinical-header {
+  background-color: var(--clinical-navy-dark);
+  border-bottom: 1px solid #1e293b;
+  color: var(--text-on-dark);
+}
+
+/* Dense Hospital Clinical Tables */
+.clinical-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12px;
+}
+
+.clinical-table th {
+  background-color: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-weight: 700;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-strong);
+  white-space: nowrap;
+}
+
+.clinical-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: middle;
+  color: var(--text-primary);
+}
+
+.clinical-table tr:hover td {
+  background-color: #f8fafc;
+}
+
+.clinical-table tr:last-child td {
+  border-bottom: none;
+}
+
+/* Minimalist Clinical Traffic Light */
+.clinical-traffic-light {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  background-color: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+}
+
+.clinical-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: #cbd5e1;
+  transition: all 0.15s ease;
+}
+
+.clinical-dot.low.active {
+  background-color: var(--clinical-success-dot);
+}
+
+.clinical-dot.moderate.active {
+  background-color: var(--clinical-warning-dot);
+}
+
+.clinical-dot.high.active {
+  background-color: var(--clinical-danger-dot);
+}
+
+/* Medical Status Badges */
+.badge-clinical {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border-width: 1px;
+  border-style: solid;
+}
+
+.badge-high,
+.badge-new,
+.badge-critical {
+  background-color: var(--clinical-danger-bg);
+  border-color: var(--clinical-danger-border);
+  color: var(--clinical-danger-text);
+}
+
+.badge-moderate,
+.badge-seen,
+.badge-pending {
+  background-color: var(--clinical-warning-bg);
+  border-color: var(--clinical-warning-border);
+  color: var(--clinical-warning-text);
+}
+
+.badge-low,
+.badge-reviewed,
+.badge-resolved,
+.badge-verified {
+  background-color: var(--clinical-success-bg);
+  border-color: var(--clinical-success-border);
+  color: var(--clinical-success-text);
+}
+
+.badge-neutral {
+  background-color: var(--clinical-neutral-bg);
+  border-color: var(--clinical-neutral-border);
+  color: var(--clinical-neutral-text);
+}
+
+/* Action Buttons (Restrained, Institutional) */
+.btn-clinical-primary {
+  background-color: var(--clinical-navy);
+  color: #ffffff;
+  border: 1px solid var(--clinical-navy-dark);
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background-color 0.15s ease;
+}
+
+.btn-clinical-primary:hover:not(:disabled) {
+  background-color: var(--clinical-navy-light);
+}
+
+.btn-clinical-secondary {
+  background-color: #ffffff;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: all 0.15s ease;
+}
+
+.btn-clinical-secondary:hover:not(:disabled) {
+  background-color: var(--surface-subtle);
+  color: var(--text-primary);
+}
+
+.btn-clinical-danger {
+  background-color: #ffffff;
+  color: var(--clinical-danger-text);
+  border: 1px solid var(--clinical-danger-border);
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: all 0.15s ease;
+}
+
+.btn-clinical-danger:hover:not(:disabled) {
+  background-color: var(--clinical-danger-bg);
+}
+
+.btn-clinical-success {
+  background-color: #15803d;
+  color: #ffffff;
+  border: 1px solid #166534;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background-color 0.15s ease;
+}
+
+.btn-clinical-success:hover:not(:disabled) {
+  background-color: #166534;
+}
+
+/* High-Density Card & Panels */
+.clinical-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.clinical-card-header {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background-color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.clinical-card-body {
+  padding: 14px;
+}
+
+/* Forms & Inputs */
+.clinical-input,
+.clinical-select,
+.clinical-textarea {
+  width: 100%;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  background-color: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 7px 10px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.clinical-input:focus,
+.clinical-select:focus,
+.clinical-textarea:focus {
+  outline: none;
+  border-color: var(--clinical-accent);
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.15);
+}
+
+/* Compact In-Portal Alerts/Toasts */
+.toast-container {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 360px;
+}
+
+.toast {
+  background-color: #0f172a;
+  color: #ffffff;
+  padding: 10px 14px;
+  border-radius: 4px;
+  border-left: 4px solid var(--clinical-accent);
+  font-size: 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.toast.toast-alert {
+  border-left-color: #dc2626;
+  background-color: #1e1b2e;
+}
+
+.toast.toast-success {
+  border-left-color: #16a34a;
+  background-color: #132219;
+}
+
+/* Minimal Crisp Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Spinner */
+.spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid #cbd5e1;
+  border-top-color: var(--clinical-accent);
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+  display: inline-block;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+

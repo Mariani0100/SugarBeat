@@ -1,0 +1,62 @@
+{
+  "project_info": {
+    "project_number": "167536348351",
+    "project_id": "chroniccare-app",
+    "storage_bucket": "chroniccare-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:167536348351:android:b61f6c501ac33346d88a0a",
+        "android_client_info": {
+          "package_name": "com.example.chronic_care_app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "167536348351-6qk19uds5ig0q502hcbubabcjdavlqaj.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.chronic_care_app",
+            "certificate_hash": "355a5bf6e7deabddac638d0fce0e11b455b76310"
+          }
+        },
+        {
+          "client_id": "167536348351-hb7ns9kq5kiio0rp9qdj2olapvo338ca.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.chronic_care_app",
+            "certificate_hash": "2795627f1edc8fcf5f786bc34ef433db13aea286"
+          }
+        },
+        {
+          "client_id": "167536348351-85higscth94988icmbsmq95vua5i3sa8.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAbhfmGdjHKwqNbnkKRa_-lIPN25r1aeSo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "167536348351-85higscth94988icmbsmq95vua5i3sa8.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "167536348351-g21ktni4pokjfge59ck2u4m05050nc7f.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.chronicCareApp"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
