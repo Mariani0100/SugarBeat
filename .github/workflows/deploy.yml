@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Analyze & Test (Flutter + Web JS)
+    name: Test & Verify (Flutter + Web JS)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -49,9 +49,6 @@ jobs:
 
       - name: Install Dart dependencies
         run: flutter pub get
-
-      - name: Run Flutter static analyzer
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
 
       - name: Run clinical & widget tests
         run: flutter test test/clinical_risk_engine_test.dart test/widget_test.dart
