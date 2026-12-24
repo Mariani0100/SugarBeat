@@ -1,0 +1,1719 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' https://www.gstatic.com https://cdn.tailwindcss.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com wss://*.firebaseio.com https://www.gstatic.com https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self';"
+    />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <title>SugarBeat | Clinician Portal</title>
+    <link rel="icon" type="image/png" href="./assets/icon/app_icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+    <!-- Tailwind Play CDN is unpinned and dynamically generated; do NOT attach SRI -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"
+      integrity="sha384-JUh163oCRItcbPme8pYnROHQMC6fNKTBWtRG3I3I0erJkzNgL7uxKlNwcrcFKeqF"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"
+      integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"
+      integrity="sha384-en/ztfPSRkGfME4KIm05joYXynqzUgbsG5nMrj/xEFAHXkeZfO3yMK8QQ+mP7p1/"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"
+      integrity="sha384-fCAW/rDWORTbQXSiB7mOg0QtQ5c+r0f544y6XoKjuVva0nMBlCpNUjiFeG5iMdS3"
+      crossorigin="anonymous"
+    ></script>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <!-- Fixed Toast Container -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
+
+    <!-- =========================================================================
+         1. MINIMAL SINGLE-WHITE AUTH SCREEN (Orbital Text Left + Clean Form Right)
+         ========================================================================= -->
+    <section id="auth-section" class="auth-split">
+      <!-- Subtle Corner Ring (Bottom Right) -->
+      <div class="auth-corner-ring" aria-hidden="true"></div>
+
+      <!-- Subtle Medical Cross Outline Watermark (Left) -->
+      <svg
+        class="auth-cross-bg"
+        viewBox="0 0 1200 800"
+        fill="none"
+        preserveAspectRatio="xMinYMid slice"
+        aria-hidden="true"
+      >
+        <path
+          d="M160 60 H250 V150 H340 V240 H250 V330 H160 V240 H70 V150 H160 Z"
+          stroke="var(--cross-stroke)"
+          stroke-width="10"
+        />
+        <path
+          d="M470 330 H550 V410 H630 V490 H550 V570 H470 V490 H390 V410 H470 Z"
+          stroke="var(--cross-stroke)"
+          stroke-width="9"
+        />
+        <path
+          d="M100 540 H155 V595 H210 V650 H155 V705 H100 V650 H45 V595 H100 Z"
+          fill="var(--cross-stroke)"
+        />
+        <path
+          d="M290 660 H350 V720 H410 V780 H350 V820 H290 V780 H230 V720 H290 Z"
+          fill="var(--cross-stroke)"
+        />
+      </svg>
+
+      <!-- Left Orbital Text Showcase -->
+      <div class="auth-hero-pane">
+        <div class="auth-orbit-wrap">
+          <div
+            class="auth-orbit-ring auth-orbit-ring-outer"
+            aria-hidden="true"
+          ></div>
+          <div
+            class="auth-orbit-ring auth-orbit-ring-inner"
+            aria-hidden="true"
+          ></div>
+
+          <!-- Floating Orbit Icons matching New SugarBeat Palette -->
+          <div
+            class="auth-orbit-node auth-node-tl"
+            aria-hidden="true"
+            style="color: #e83b83"
+          >
+            <svg
+              class="w-7 h-7"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z"
+              />
+            </svg>
+          </div>
+
+          <div
+            class="auth-orbit-node auth-node-tr"
+            aria-hidden="true"
+            style="color: #e7474f"
+          >
+            <svg
+              class="w-5 h-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M12 2.69l5.66 5.66a8 8 0 11-11.31 0z"
+              />
+            </svg>
+          </div>
+
+          <div
+            class="auth-orbit-node auth-node-bl"
+            aria-hidden="true"
+            style="color: #17105c"
+          >
+            <svg
+              class="w-6 h-6"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"
+              />
+            </svg>
+          </div>
+
+          <div
+            class="auth-orbit-node auth-node-br"
+            aria-hidden="true"
+            style="color: #7620b5"
+          >
+            <svg
+              class="w-6 h-6"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0"
+              />
+            </svg>
+          </div>
+
+          <!-- Editorial Text (Center of Orbit) — Simple & Shared Across App + Web -->
+          <div class="auth-orbit-copy space-y-4">
+            <h2
+              class="text-3xl font-black tracking-tight leading-tight"
+              style="color: var(--text-primary)"
+            >
+              Health Tracking for Patients &amp; Clinics
+            </h2>
+            <p
+              class="text-[13px] leading-relaxed"
+              style="color: var(--text-muted)"
+            >
+              Track blood pressure, blood glucose, daily medications, and urgent
+              alerts across the mobile app and clinic portal.
+            </p>
+            <div class="flex flex-wrap justify-center gap-2 pt-1">
+              <span class="auth-feature-chip">Vitals Tracking</span>
+              <span class="auth-feature-chip">Medication Schedule</span>
+              <span class="auth-feature-chip">Doctor Connected</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Minimal Form Column -->
+      <div class="auth-form-pane">
+        <div class="absolute top-5 right-5 flex items-center gap-2 z-10">
+          <button
+            type="button"
+            data-toggle-theme
+            class="btn-icon-circle"
+            title="Toggle Dark / Light Mode"
+            aria-label="Toggle Theme"
+          >
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"
+              />
+            </svg>
+          </button>
+        </div>
+
+        <div class="auth-card">
+          <!-- Centered SugarBeat Brand Logo -->
+          <div class="text-center mb-6">
+            <div class="flex justify-center">
+              <img
+                src="./assets/icon/app_icon.png"
+                alt="SugarBeat — Your Health. Your Rhythm."
+                class="auth-brand-logo sb-logo-light"
+              />
+              <img
+                src="./assets/icon/app_icon_dark.png"
+                alt="SugarBeat — Your Health. Your Rhythm."
+                class="auth-brand-logo sb-logo-dark"
+              />
+            </div>
+          </div>
+
+          <!-- Heading & Welcome copy -->
+          <div class="mb-5">
+            <h1
+              class="text-2xl font-black tracking-tight"
+              style="color: var(--text-primary)"
+            >
+              Sign In
+            </h1>
+            <p class="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
+              Welcome to
+              <strong style="color: var(--sb-pink-dark)"
+                >SugarBeat Clinician Portal</strong
+              >. Enter your credentials to continue.
+            </p>
+          </div>
+
+          <!-- Mode Tabs -->
+          <div class="tab-group w-full mb-5">
+            <button id="tab-login" type="button" class="tab-btn active flex-1">
+              Sign In
+            </button>
+            <button id="tab-register" type="button" class="tab-btn flex-1">
+              Register
+            </button>
+          </div>
+
+          <!-- Status Banner -->
+          <div
+            id="auth-banner"
+            class="hidden mb-4 p-3 rounded-xl text-xs font-medium leading-relaxed"
+          >
+            <p id="auth-banner-text"></p>
+            <button
+              id="btn-resend-verification"
+              type="button"
+              class="hidden mt-1.5 underline font-bold"
+            >
+              Resend Verification Email
+            </button>
+          </div>
+
+          <!-- LOGIN FORM -->
+          <form id="login-form" class="space-y-4">
+            <div class="relative">
+              <input
+                id="login-email"
+                type="email"
+                required
+                autocomplete="username"
+                placeholder="Email"
+                class="auth-input pr-11"
+              />
+              <span
+                class="absolute inset-y-0 right-0 pr-3.5 flex items-center text-[var(--text-muted)] pointer-events-none"
+              >
+                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                  <path
+                    d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z"
+                  />
+                  <path
+                    d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z"
+                  />
+                </svg>
+              </span>
+            </div>
+
+            <div class="relative">
+              <input
+                id="login-password"
+                type="password"
+                required
+                autocomplete="current-password"
+                placeholder="Password"
+                class="auth-input pr-11"
+              />
+              <button
+                type="button"
+                data-toggle-password="login-password"
+                class="absolute inset-y-0 right-0 pr-3.5 flex items-center text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                aria-label="Toggle password visibility"
+              >
+                <svg
+                  class="w-4 h-4 icon-eye"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"
+                  />
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                  />
+                </svg>
+                <svg
+                  class="w-4 h-4 icon-eye-off hidden"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88"
+                  />
+                </svg>
+              </button>
+            </div>
+
+            <div class="flex items-center justify-end text-xs">
+              <button
+                id="btn-forgot-password"
+                type="button"
+                class="font-bold text-[var(--sb-pink-dark)] hover:underline"
+              >
+                Forgot Password?
+              </button>
+            </div>
+
+            <button
+              id="btn-login"
+              type="submit"
+              class="w-full btn-clinical-primary py-3 text-sm"
+            >
+              Sign In
+            </button>
+          </form>
+
+          <!-- REGISTRATION FORM (MMC Number Removed) -->
+          <form id="register-form" class="hidden space-y-3">
+            <input
+              id="reg-name"
+              type="text"
+              required
+              autocomplete="name"
+              placeholder="Full Name (e.g. Dr. Siti Aminah)"
+              class="auth-input"
+            />
+            <input
+              id="reg-email"
+              type="email"
+              required
+              autocomplete="email"
+              placeholder="Official Email"
+              class="auth-input"
+            />
+            <div class="relative">
+              <input
+                id="reg-password"
+                type="password"
+                minlength="10"
+                required
+                autocomplete="new-password"
+                placeholder="Password (min 10 characters)"
+                class="auth-input pr-11"
+              />
+              <button
+                type="button"
+                data-toggle-password="reg-password"
+                class="absolute inset-y-0 right-0 pr-3.5 flex items-center text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                aria-label="Toggle password visibility"
+              >
+                <svg
+                  class="w-4 h-4 icon-eye"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"
+                  />
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                  />
+                </svg>
+                <svg
+                  class="w-4 h-4 icon-eye-off hidden"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88"
+                  />
+                </svg>
+              </button>
+            </div>
+            <input
+              id="reg-clinic"
+              type="text"
+              required
+              placeholder="Hospital / Clinic (e.g. KK Cheras)"
+              class="auth-input"
+            />
+            <div class="alert-panel-info text-[11px]">
+              Accounts initialize as <strong>Pending</strong>. Access requires
+              email verification and Super Admin approval.
+            </div>
+            <button
+              id="btn-register"
+              type="submit"
+              class="w-full btn-clinical-primary py-3 text-sm"
+            >
+              Submit Registration
+            </button>
+          </form>
+
+          <!-- Subtle Admin Link Footer -->
+          <div
+            class="mt-6 pt-4 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs"
+          >
+            <span class="text-[var(--text-muted)]">SugarBeat Admin?</span>
+            <button
+              id="btn-open-admin-auth"
+              type="button"
+              class="font-bold text-[var(--sb-pink-dark)] hover:underline"
+            >
+              Admin Sign In &rarr;
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         2. SUPER ADMIN WORKSTATION (FULL-WIDTH APP SHELL)
+         ========================================================================= -->
+    <section id="admin-section" class="hidden portal-shell">
+      <aside id="admin-sidebar" class="portal-sidebar">
+        <div class="sidebar-brand">
+          <div class="sidebar-brand-icon">
+            <img
+              src="./assets/icon/app_icon.png"
+              alt="SugarBeat"
+              class="sidebar-brand-img"
+            />
+          </div>
+          <div class="min-w-0">
+            <h1 class="text-sm font-black tracking-tight text-white">
+              SugarBeat
+            </h1>
+            <p
+              class="text-[10px] text-white/75 font-semibold uppercase tracking-wider"
+            >
+              Super Admin
+            </p>
+          </div>
+        </div>
+
+        <nav class="sidebar-nav">
+          <span class="sidebar-section-label">Verification Queue</span>
+          <button
+            id="admin-filter-pending"
+            type="button"
+            class="sidebar-btn active"
+          >
+            <svg
+              class="w-4 h-4 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"
+              />
+            </svg>
+            <span class="flex-1">Pending Review</span>
+            <span
+              id="admin-count-pending"
+              class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-400/90 text-slate-900"
+              >0</span
+            >
+          </button>
+          <button id="admin-filter-verified" type="button" class="sidebar-btn">
+            <svg
+              class="w-4 h-4 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+              />
+            </svg>
+            <span class="flex-1">Verified Doctors</span>
+            <span
+              id="admin-count-verified"
+              class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-400/90 text-slate-900"
+              >0</span
+            >
+          </button>
+          <button id="admin-filter-all" type="button" class="sidebar-btn">
+            <svg
+              class="w-4 h-4 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z"
+              />
+            </svg>
+            <span class="flex-1">All Practitioners</span>
+            <span
+              id="admin-count-all"
+              class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#E83B83] text-white"
+              >0</span
+            >
+          </button>
+        </nav>
+
+        <div class="sidebar-footer space-y-2.5">
+          <p
+            class="text-[11px] font-bold text-white truncate"
+            id="admin-user-email"
+          >
+            Admin Session
+          </p>
+          <button
+            id="btn-exit-admin"
+            type="button"
+            class="w-full py-2 px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold border border-white/20 transition"
+          >
+            Sign Out Admin
+          </button>
+        </div>
+      </aside>
+
+      <div class="portal-main">
+        <header class="portal-topbar">
+          <div class="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              data-open-sidebar="admin-sidebar"
+              class="mobile-menu-btn btn-icon-circle"
+              aria-label="Open menu"
+            >
+              <svg
+                class="w-5 h-5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"
+                />
+              </svg>
+            </button>
+            <div class="min-w-0">
+              <h2
+                class="text-lg font-black truncate"
+                style="color: var(--text-primary)"
+              >
+                Practitioner Verification
+              </h2>
+              <p class="text-xs text-[var(--text-muted)] truncate">
+                Approve or manage SugarBeat clinician accounts
+              </p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0">
+            <button
+              id="btn-admin-refresh"
+              type="button"
+              class="btn-clinical-secondary"
+            >
+              Refresh
+            </button>
+            <button
+              type="button"
+              data-toggle-theme
+              class="btn-icon-circle"
+              title="Toggle Theme"
+            >
+              <svg
+                class="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"
+                />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <main class="portal-content">
+          <div class="admin-kpi-grid">
+            <div class="kpi-card">
+              <div>
+                <p
+                  class="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]"
+                >
+                  Pending Review
+                </p>
+                <p
+                  id="admin-stat-pending"
+                  class="text-3xl font-black font-mono mt-1"
+                >
+                  0
+                </p>
+              </div>
+              <div
+                class="kpi-icon-box"
+                style="
+                  background: var(--status-warning-bg);
+                  color: var(--status-warning-text);
+                "
+              >
+                <svg
+                  class="w-5 h-5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"
+                  />
+                </svg>
+              </div>
+            </div>
+            <div class="kpi-card">
+              <div>
+                <p
+                  class="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]"
+                >
+                  Verified Practitioners
+                </p>
+                <p
+                  id="admin-stat-verified"
+                  class="text-3xl font-black font-mono mt-1"
+                >
+                  0
+                </p>
+              </div>
+              <div
+                class="kpi-icon-box"
+                style="
+                  background: var(--status-success-bg);
+                  color: var(--status-success-text);
+                "
+              >
+                <svg
+                  class="w-5 h-5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                  />
+                </svg>
+              </div>
+            </div>
+            <div class="kpi-card">
+              <div>
+                <p
+                  class="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]"
+                >
+                  Total Registered
+                </p>
+                <p
+                  id="admin-stat-total"
+                  class="text-3xl font-black font-mono mt-1"
+                >
+                  0
+                </p>
+              </div>
+              <div
+                class="kpi-icon-box"
+                style="
+                  background: var(--status-info-bg);
+                  color: var(--status-info-text);
+                "
+              >
+                <svg
+                  class="w-5 h-5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z"
+                  />
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <div class="clinical-card">
+            <div class="clinical-card-header flex-wrap">
+              <div class="relative flex-1 min-w-[240px]">
+                <input
+                  id="admin-search"
+                  type="text"
+                  placeholder="Search practitioner by name, email, clinic or Doctor Code..."
+                  class="clinical-input pl-9"
+                />
+                <svg
+                  class="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-2.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 104.5 4.5a7.5 7.5 0 0012.15 12.15z"
+                  />
+                </svg>
+              </div>
+              <span
+                id="admin-table-filter-badge"
+                class="badge-clinical badge-pink"
+                >Showing: Pending Only</span
+              >
+            </div>
+            <div class="overflow-x-auto">
+              <table class="clinical-table">
+                <thead>
+                  <tr>
+                    <th>Practitioner &amp; Contact</th>
+                    <th>Institution / Clinic</th>
+                    <th>Doctor Code</th>
+                    <th>Status</th>
+                    <th class="text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-doctors-table-body">
+                  <tr>
+                    <td
+                      colspan="5"
+                      class="py-10 text-center text-[var(--text-muted)]"
+                    >
+                      Loading practitioner queue...
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </main>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         3. VERIFIED CLINICIAN WORKSTATION (FULL-WIDTH APP SHELL)
+         ========================================================================= -->
+    <section id="portal-section" class="hidden portal-shell">
+      <aside id="portal-sidebar" class="portal-sidebar">
+        <div class="sidebar-brand">
+          <div class="sidebar-brand-icon">
+            <img
+              src="./assets/icon/app_icon.png"
+              alt="SugarBeat"
+              class="sidebar-brand-img"
+            />
+          </div>
+          <div class="min-w-0">
+            <h1 class="text-sm font-black tracking-tight text-white">
+              SugarBeat
+            </h1>
+            <p
+              class="text-[10px] text-white/75 font-semibold uppercase tracking-wider"
+            >
+              Clinician Portal
+            </p>
+          </div>
+        </div>
+
+        <nav class="sidebar-nav">
+          <span class="sidebar-section-label">Workspace</span>
+          <button
+            id="nav-tab-patients"
+            type="button"
+            class="sidebar-btn active"
+          >
+            <svg
+              class="w-4 h-4 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0z"
+              />
+            </svg>
+            <span class="flex-1">Linked Patients</span>
+          </button>
+
+          <button id="nav-tab-alerts" type="button" class="sidebar-btn">
+            <svg
+              class="w-4 h-4 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0"
+              />
+            </svg>
+            <span class="flex-1">High-Risk Alerts</span>
+            <span
+              id="nav-alert-badge"
+              class="hidden px-2 py-0.5 rounded-full bg-[#E7474F] text-white font-mono text-[10px] font-bold"
+              >0</span
+            >
+          </button>
+
+          <span class="sidebar-section-label mt-3">Patient Linking</span>
+          <button id="btn-open-qr-sidebar" type="button" class="sidebar-btn">
+            <svg
+              class="w-4 h-4 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z"
+              />
+            </svg>
+            <span class="flex-1">Doctor Link QR</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer space-y-3">
+          <div class="flex items-center gap-2.5">
+            <div
+              id="nav-doctor-avatar"
+              class="w-9 h-9 rounded-full bg-white/15 border border-white/35 flex items-center justify-center text-white font-black text-xs shrink-0"
+            >
+              DR
+            </div>
+            <div class="min-w-0">
+              <p
+                id="nav-doctor-name"
+                class="text-xs font-bold text-white truncate"
+              >
+                Dr. Practitioner
+              </p>
+              <p
+                id="nav-clinic-name"
+                class="text-[10.5px] text-white/75 truncate"
+              >
+                Clinic
+              </p>
+            </div>
+          </div>
+
+          <div
+            class="flex items-center justify-between gap-2 text-[10px] font-mono text-white/80"
+          >
+            <span
+              id="nav-doctor-code"
+              class="px-2 py-0.5 rounded bg-white/15 font-bold"
+              >DR-XXXXXX</span
+            >
+            <span id="idle-countdown-label" title="Auto-logout inactivity timer"
+              >IDLE 15:00</span
+            >
+          </div>
+
+          <button
+            id="btn-logout"
+            type="button"
+            class="w-full py-2 px-3 rounded-xl bg-white/15 hover:bg-[#E7474F] text-white text-xs font-bold border border-white/20 transition"
+          >
+            Sign Out
+          </button>
+        </div>
+      </aside>
+
+      <div class="portal-main">
+        <header class="portal-topbar">
+          <div class="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              data-open-sidebar="portal-sidebar"
+              class="mobile-menu-btn btn-icon-circle"
+              aria-label="Open menu"
+            >
+              <svg
+                class="w-5 h-5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"
+                />
+              </svg>
+            </button>
+            <div class="min-w-0">
+              <h2
+                id="topbar-title"
+                class="text-lg font-black truncate"
+                style="color: var(--text-primary)"
+              >
+                Linked Patients
+              </h2>
+              <p
+                id="topbar-subtitle"
+                class="text-xs text-[var(--text-muted)] truncate"
+              >
+                Real-time consented patient monitoring
+              </p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2.5 shrink-0">
+            <span
+              id="topbar-updated-pill"
+              class="hidden sm:inline-flex badge-clinical badge-pink font-mono"
+            >
+              Live Sync
+            </span>
+            <button
+              id="btn-open-qr"
+              type="button"
+              class="btn-clinical-accent text-xs py-2 px-3.5"
+            >
+              Share QR Code
+            </button>
+            <button
+              type="button"
+              data-toggle-theme
+              class="btn-icon-circle"
+              title="Toggle Dark / Light Mode"
+              aria-label="Toggle Theme"
+            >
+              <svg
+                class="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"
+                />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <main class="portal-content">
+          <!-- VIEW A: LINKED PATIENTS REGISTRY -->
+          <div id="view-patients" class="space-y-4">
+            <div class="kpi-grid">
+              <div class="kpi-card">
+                <div>
+                  <span
+                    class="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]"
+                    >Active Patients</span
+                  >
+                  <p
+                    id="stat-total-patients"
+                    class="text-3xl font-black font-mono mt-1"
+                  >
+                    0
+                  </p>
+                </div>
+                <div
+                  class="kpi-icon-box"
+                  style="
+                    background: var(--status-info-bg);
+                    color: var(--status-info-text);
+                  "
+                >
+                  <svg
+                    class="w-5 h-5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0z"
+                    />
+                  </svg>
+                </div>
+              </div>
+
+              <div class="kpi-card">
+                <div>
+                  <span
+                    class="text-[11px] font-bold uppercase tracking-wider"
+                    style="color: var(--status-danger-text)"
+                    >High Risk</span
+                  >
+                  <p
+                    id="stat-high-risk"
+                    class="text-3xl font-black font-mono mt-1"
+                    style="color: var(--status-danger-text)"
+                  >
+                    0
+                  </p>
+                </div>
+                <div
+                  class="kpi-icon-box"
+                  style="
+                    background: var(--status-danger-bg);
+                    color: var(--status-danger-text);
+                  "
+                >
+                  <svg
+                    class="w-5 h-5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
+                    />
+                  </svg>
+                </div>
+              </div>
+
+              <div class="kpi-card">
+                <div>
+                  <span
+                    class="text-[11px] font-bold uppercase tracking-wider"
+                    style="color: var(--status-warning-text)"
+                    >Moderate Risk</span
+                  >
+                  <p
+                    id="stat-mod-risk"
+                    class="text-3xl font-black font-mono mt-1"
+                    style="color: var(--status-warning-text)"
+                  >
+                    0
+                  </p>
+                </div>
+                <div
+                  class="kpi-icon-box"
+                  style="
+                    background: var(--status-warning-bg);
+                    color: var(--status-warning-text);
+                  "
+                >
+                  <svg
+                    class="w-5 h-5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"
+                    />
+                  </svg>
+                </div>
+              </div>
+
+              <div class="kpi-card">
+                <div>
+                  <span
+                    class="text-[11px] font-bold uppercase tracking-wider"
+                    style="color: var(--sb-pink-dark)"
+                    >Open Alerts</span
+                  >
+                  <p
+                    id="stat-open-alerts"
+                    class="text-3xl font-black font-mono mt-1"
+                    style="color: var(--sb-pink-dark)"
+                  >
+                    0
+                  </p>
+                </div>
+                <div
+                  class="kpi-icon-box"
+                  style="
+                    background: var(--sb-pink-light);
+                    color: var(--sb-pink-dark);
+                  "
+                >
+                  <svg
+                    class="w-5 h-5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0"
+                    />
+                  </svg>
+                </div>
+              </div>
+            </div>
+
+            <div class="widescreen-split">
+              <div class="clinical-card">
+                <div class="clinical-card-header flex-wrap">
+                  <div class="relative flex-1 min-w-[220px]">
+                    <input
+                      id="patient-search"
+                      type="text"
+                      placeholder="Search linked patients by name or email..."
+                      class="clinical-input pl-9"
+                    />
+                    <svg
+                      class="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-2.5"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 104.5 4.5a7.5 7.5 0 0012.15 12.15z"
+                      />
+                    </svg>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <select
+                      id="filter-risk"
+                      class="clinical-select w-auto font-semibold"
+                    >
+                      <option value="ALL">All Risks</option>
+                      <option value="HIGH">High Risk</option>
+                      <option value="MODERATE">Moderate Risk</option>
+                      <option value="LOW">Low Risk</option>
+                    </select>
+                    <select
+                      id="filter-condition"
+                      class="clinical-select w-auto font-semibold"
+                    >
+                      <option value="ALL">All Conditions</option>
+                      <option value="Hypertension">Hypertension</option>
+                      <option value="Diabetes">Diabetes</option>
+                      <option value="Both">Comorbid (Both)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="overflow-x-auto">
+                  <table class="clinical-table">
+                    <thead>
+                      <tr>
+                        <th>Patient</th>
+                        <th>Risk Status</th>
+                        <th>Condition</th>
+                        <th>Age / BMI</th>
+                        <th>Latest Reading</th>
+                        <th class="text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody id="patients-table-body">
+                      <tr>
+                        <td
+                          colspan="6"
+                          class="py-10 text-center text-[var(--text-muted)]"
+                        >
+                          Querying linked patient records...
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="clinical-card">
+                <div class="clinical-card-header">
+                  <div>
+                    <h3 class="text-sm font-black section-title-pink">
+                      Recent Acute Alerts
+                    </h3>
+                    <p class="text-[11px] text-[var(--text-muted)]">
+                      Latest patient transmissions
+                    </p>
+                  </div>
+                  <button
+                    id="btn-rail-view-alerts"
+                    type="button"
+                    class="text-xs font-bold text-[var(--sb-pink-dark)] hover:underline"
+                  >
+                    View all
+                  </button>
+                </div>
+                <div
+                  id="quick-alerts-rail"
+                  class="p-3.5 space-y-2.5 max-h-[460px] overflow-y-auto"
+                >
+                  <p class="text-xs text-[var(--text-muted)] text-center py-6">
+                    No recent alerts.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- VIEW B: READ-ONLY PATIENT DETAIL -->
+          <div id="view-patient-detail" class="hidden space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2.5">
+              <button
+                id="btn-back-to-patients"
+                type="button"
+                class="btn-clinical-secondary"
+              >
+                &larr; Back to Patient Registry
+              </button>
+
+              <div class="flex flex-wrap items-center gap-2.5">
+                <div
+                  class="tab-group"
+                  id="detail-range-tabs"
+                  role="group"
+                  aria-label="History timeframe"
+                >
+                  <button type="button" data-detail-range="7d" class="tab-btn">
+                    7D
+                  </button>
+                  <button
+                    type="button"
+                    data-detail-range="30d"
+                    class="tab-btn active"
+                  >
+                    30D
+                  </button>
+                  <button type="button" data-detail-range="90d" class="tab-btn">
+                    90D
+                  </button>
+                  <button type="button" data-detail-range="all" class="tab-btn">
+                    All
+                  </button>
+                </div>
+
+                <span class="badge-clinical badge-neutral">Read-Only</span>
+                <button
+                  id="btn-export-patient-pdf"
+                  type="button"
+                  class="btn-clinical-primary"
+                >
+                  Export Summary (PDF)
+                </button>
+              </div>
+            </div>
+
+            <div id="detail-profile-card" class="clinical-card p-5"></div>
+
+            <div
+              id="detail-charts-grid"
+              class="grid grid-cols-1 xl:grid-cols-2 gap-4"
+            >
+              <div id="detail-bp-chart-card" class="clinical-card p-4">
+                <div
+                  class="flex justify-between items-center pb-3 mb-3 border-b border-[var(--border-subtle)]"
+                >
+                  <div>
+                    <h3 class="text-sm font-black section-title-pink">
+                      Blood Pressure Trajectory
+                    </h3>
+                    <p class="text-[11px] text-[var(--text-muted)]">
+                      Target: &lt;130/85 mmHg Normal &bull; Limit 140/90 mmHg
+                    </p>
+                  </div>
+                </div>
+                <div class="h-64">
+                  <canvas id="chart-bp"></canvas>
+                </div>
+              </div>
+
+              <div id="detail-glucose-chart-card" class="clinical-card p-4">
+                <div
+                  class="flex justify-between items-center pb-3 mb-3 border-b border-[var(--border-subtle)]"
+                >
+                  <div>
+                    <h3 class="text-sm font-black section-title-pink">
+                      Blood Glucose Trajectory
+                    </h3>
+                    <p class="text-[11px] text-[var(--text-muted)]">
+                      Before meal: 4.4–7.0 mmol/L &bull; Post-meal (2h): &lt;8.5
+                      mmol/L
+                    </p>
+                  </div>
+                </div>
+                <div class="h-64">
+                  <canvas id="chart-glucose"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              <div id="detail-risk-insights" class="clinical-card p-4"></div>
+              <div id="detail-medications" class="clinical-card p-4"></div>
+            </div>
+
+            <div class="clinical-card">
+              <div class="clinical-card-header">
+                <div>
+                  <h3 class="text-sm font-black section-title-pink">
+                    Longitudinal Vitals Log
+                  </h3>
+                  <p
+                    id="detail-readings-subtitle"
+                    class="text-[11px] text-[var(--text-muted)]"
+                  >
+                    Showing last 30 days
+                  </p>
+                </div>
+                <span
+                  id="detail-readings-count"
+                  class="badge-clinical badge-pink font-mono"
+                  >0 records</span
+                >
+              </div>
+              <div class="overflow-x-auto max-h-96">
+                <table class="clinical-table">
+                  <thead class="sticky top-0 z-10">
+                    <tr>
+                      <th>Recorded Timestamp</th>
+                      <th>Period</th>
+                      <th>BP (mmHg)</th>
+                      <th>Glucose</th>
+                      <th>Measurement Type</th>
+                      <th>Risk Tier</th>
+                    </tr>
+                  </thead>
+                  <tbody id="detail-readings-body"></tbody>
+                </table>
+              </div>
+              <div
+                id="detail-readings-footer"
+                class="hidden px-4 py-3 border-t border-[var(--border-subtle)] flex items-center justify-center"
+              >
+                <button
+                  id="btn-load-more-readings"
+                  type="button"
+                  class="btn-clinical-secondary text-xs"
+                >
+                  Show 25 More Readings
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- VIEW C: HIGH-RISK ALERT TRIAGE INBOX -->
+          <div id="view-alerts" class="hidden space-y-4">
+            <div
+              class="clinical-card p-4 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div>
+                <h3 class="text-sm font-black section-title-pink">
+                  Acute Health Alert Triage Inbox
+                </h3>
+                <p class="text-xs text-[var(--text-muted)]">
+                  Review patient-submitted high-risk readings and document
+                  follow-up notes.
+                </p>
+              </div>
+              <select
+                id="alert-status-filter"
+                class="clinical-select w-auto font-semibold"
+              >
+                <option value="ALL">All Triage Tiers</option>
+                <option value="New">New / Unread</option>
+                <option value="Seen">Seen</option>
+                <option value="Reviewed">Reviewed</option>
+                <option value="Resolved">Resolved</option>
+              </select>
+            </div>
+
+            <div
+              id="alerts-inbox-list"
+              class="grid grid-cols-1 2xl:grid-cols-2 gap-4"
+            >
+              <div
+                class="clinical-card p-8 text-center text-[var(--text-muted)] text-xs"
+              >
+                Loading triage queue...
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         4. MODALS
+         ========================================================================= -->
+    <div id="admin-login-modal" class="hidden modal-overlay">
+      <div class="modal-card max-w-sm">
+        <div
+          class="flex justify-between items-center pb-3 mb-4 border-b border-[var(--border-subtle)]"
+        >
+          <div>
+            <h3 class="text-sm font-black section-title-pink">Admin Sign In</h3>
+            <p class="text-[11px] text-[var(--text-muted)]">
+              Protected by Firebase Auth &amp; server allow-list
+            </p>
+          </div>
+          <button
+            id="btn-close-admin-modal"
+            type="button"
+            class="btn-icon-circle w-8 h-8 text-sm font-bold"
+          >
+            ✕
+          </button>
+        </div>
+
+        <form id="admin-login-form" class="space-y-3">
+          <div>
+            <label
+              class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)] mb-1"
+              >Admin Email</label
+            >
+            <input
+              id="admin-auth-email"
+              type="email"
+              required
+              autocomplete="username"
+              placeholder="admin@sugarbeat.my"
+              class="clinical-input"
+            />
+          </div>
+          <div>
+            <label
+              class="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)] mb-1"
+              >Password</label
+            >
+            <div class="relative">
+              <input
+                id="admin-auth-password"
+                type="password"
+                required
+                autocomplete="current-password"
+                placeholder="••••••••"
+                class="clinical-input pr-10"
+              />
+              <button
+                type="button"
+                data-toggle-password="admin-auth-password"
+                class="absolute inset-y-0 right-0 px-3 flex items-center text-[var(--text-muted)]"
+                aria-label="Toggle password visibility"
+              >
+                <svg
+                  class="w-4 h-4 icon-eye"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"
+                  />
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                  />
+                </svg>
+                <svg
+                  class="w-4 h-4 icon-eye-off hidden"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88"
+                  />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div
+            id="admin-modal-error"
+            class="hidden alert-panel-red text-[11.5px] font-medium"
+          ></div>
+          <button
+            id="btn-admin-submit"
+            type="submit"
+            class="w-full btn-clinical-primary py-2.5 text-sm"
+          >
+            Sign In as Admin
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <div id="qr-modal" class="hidden modal-overlay">
+      <div class="modal-card max-w-xs text-center">
+        <div
+          class="flex justify-between items-center pb-3 mb-3 border-b border-[var(--border-subtle)]"
+        >
+          <h3 class="text-sm font-black section-title-pink">
+            Doctor Link Code
+          </h3>
+          <button
+            id="btn-close-qr"
+            type="button"
+            class="btn-icon-circle w-8 h-8 text-sm font-bold"
+          >
+            ✕
+          </button>
+        </div>
+        <p class="text-xs text-[var(--text-muted)] mb-4">
+          Have the patient enter this code or scan the QR in their
+          <strong>SugarBeat</strong> app to link securely.
+        </p>
+        <div
+          class="p-4 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border-subtle)] flex flex-col items-center mb-4"
+        >
+          <div
+            id="qr-code-container"
+            class="p-2.5 bg-white rounded-xl border border-slate-200"
+          ></div>
+          <p
+            id="qr-modal-code"
+            class="mt-3 text-xl font-mono font-black tracking-widest text-[var(--sb-blue)]"
+          >
+            DR-XXXXXX
+          </p>
+        </div>
+        <button
+          id="btn-copy-code"
+          type="button"
+          class="w-full btn-clinical-primary py-2.5"
+        >
+          Copy Doctor Code
+        </button>
+      </div>
+    </div>
+
+    <div id="confirm-modal" class="hidden modal-overlay">
+      <div class="modal-card max-w-sm">
+        <h3 id="confirm-modal-title" class="text-base font-black mb-2">
+          Confirm Action
+        </h3>
+        <p
+          id="confirm-modal-message"
+          class="text-xs text-[var(--text-muted)] leading-relaxed mb-5"
+        ></p>
+        <div class="flex justify-end gap-2">
+          <button
+            id="btn-confirm-cancel"
+            type="button"
+            class="btn-clinical-secondary"
+          >
+            Cancel
+          </button>
+          <button
+            id="btn-confirm-ok"
+            type="button"
+            class="btn-clinical-primary"
+          >
+            Confirm
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div id="reset-modal" class="hidden modal-overlay">
+      <div class="modal-card max-w-sm">
+        <div
+          class="flex justify-between items-center pb-3 mb-3 border-b border-[var(--border-subtle)]"
+        >
+          <h3 class="text-sm font-black section-title-pink">Reset Password</h3>
+          <button
+            id="btn-close-reset-modal"
+            type="button"
+            class="btn-icon-circle w-8 h-8 text-sm font-bold"
+          >
+            ✕
+          </button>
+        </div>
+        <form id="reset-password-form" class="space-y-3">
+          <p class="text-xs text-[var(--text-muted)]">
+            Enter your registered Email/Password account email to receive a
+            reset link (check Spam/Junk too).
+          </p>
+          <input
+            id="reset-email-input"
+            type="email"
+            required
+            placeholder="doctor@moh.gov.my"
+            class="clinical-input"
+          />
+          <div
+            id="reset-modal-error"
+            class="hidden alert-panel-red text-[11.5px] font-medium"
+          ></div>
+          <div class="flex justify-end gap-2 pt-1">
+            <button
+              id="btn-cancel-reset"
+              type="button"
+              class="btn-clinical-secondary"
+            >
+              Cancel
+            </button>
+            <button
+              id="btn-reset-submit"
+              type="submit"
+              class="btn-clinical-primary"
+            >
+              Send Reset Link
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
