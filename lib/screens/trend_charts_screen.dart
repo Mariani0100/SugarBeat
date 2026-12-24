@@ -432,7 +432,7 @@ class _TrendChartsScreenState extends State<TrendChartsScreen> {
     }
 
     return SideTitleWidget(
-      axisSide: meta.axisSide,
+      meta: meta,
       space: 4,
       child: Text(
         text,
@@ -876,8 +876,8 @@ class _TrendChartsScreenState extends State<TrendChartsScreen> {
                     }
                   },
                   touchTooltipData: LineTouchTooltipData(
-                    tooltipBgColor: UIHelpers.clinicalNavyDark,
-                    tooltipRoundedRadius: 6,
+                    getTooltipColor: (_) => UIHelpers.clinicalNavyDark,
+                    tooltipBorderRadius: BorderRadius.circular(6),
                     getTooltipItems: (touchedSpots) {
                       return touchedSpots.map((spot) {
                         final idx = spot.spotIndex;
@@ -931,7 +931,7 @@ class _TrendChartsScreenState extends State<TrendChartsScreen> {
                       reservedSize: 30,
                       interval: 20,
                       getTitlesWidget: (value, meta) => SideTitleWidget(
-                        axisSide: meta.axisSide,
+                        meta: meta,
                         space: 4,
                         child: Text(
                           '${value.toInt()}',
@@ -1261,8 +1261,8 @@ class _TrendChartsScreenState extends State<TrendChartsScreen> {
                     }
                   },
                   touchTooltipData: LineTouchTooltipData(
-                    tooltipBgColor: UIHelpers.clinicalNavyDark,
-                    tooltipRoundedRadius: 6,
+                    getTooltipColor: (_) => UIHelpers.clinicalNavyDark,
+                    tooltipBorderRadius: BorderRadius.circular(6),
                     getTooltipItems: (touchedSpots) {
                       return touchedSpots.map((spot) {
                         final idx = spot.spotIndex;
@@ -1313,7 +1313,7 @@ class _TrendChartsScreenState extends State<TrendChartsScreen> {
                       reservedSize: 28,
                       interval: 2,
                       getTitlesWidget: (value, meta) => SideTitleWidget(
-                        axisSide: meta.axisSide,
+                        meta: meta,
                         space: 4,
                         child: Text(
                           '${value.toInt()}',
@@ -1552,8 +1552,8 @@ class _TrendChartsScreenState extends State<TrendChartsScreen> {
                     barTouchData: BarTouchData(
                       enabled: true,
                       touchTooltipData: BarTouchTooltipData(
-                        tooltipBgColor: UIHelpers.clinicalNavyDark,
-                        tooltipRoundedRadius: 4,
+                        getTooltipColor: (_) => UIHelpers.clinicalNavyDark,
+                        tooltipBorderRadius: BorderRadius.circular(4),
                         getTooltipItem: (group, groupIndex, rod, rodIndex) {
                           final wNum = groupIndex + 1;
                           final statusLabel = rodIndex == 0
@@ -1596,7 +1596,7 @@ class _TrendChartsScreenState extends State<TrendChartsScreen> {
                           reservedSize: 22,
                           interval: max(1, (maxBarVal / 3).ceilToDouble()),
                           getTitlesWidget: (value, meta) => SideTitleWidget(
-                            axisSide: meta.axisSide,
+                            meta: meta,
                             space: 4,
                             child: Text(
                               '${value.toInt()}',
@@ -1622,7 +1622,7 @@ class _TrendChartsScreenState extends State<TrendChartsScreen> {
                                 ? 'Minggu ${idx + 1}'
                                 : 'Week ${idx + 1}';
                             return SideTitleWidget(
-                              axisSide: meta.axisSide,
+                              meta: meta,
                               space: 4,
                               child: Text(
                                 label,

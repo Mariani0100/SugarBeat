@@ -158,7 +158,7 @@ class NotificationService {
     InitializationSettings(android: androidInit, iOS: iosInit);
 
     await _localNotifications.initialize(
-      initSettings,
+      settings: initSettings,
       onDidReceiveNotificationResponse: (NotificationResponse response) {
         debugPrint("--> [NOTIFICATION TAPPED] Payload: ${response.payload}");
         _handleNotificationPayload(response.payload);
@@ -348,7 +348,13 @@ class NotificationService {
 
     final id =
         customId ?? DateTime.now().millisecondsSinceEpoch.remainder(100000);
-    await _localNotifications.show(id, title, body, details, payload: payload);
+    await _localNotifications.show(
+      id: id,
+      title: title,
+      body: body,
+      notificationDetails: details,
+      payload: payload,
+    );
   }
 
   // Test scheduled notification 10 seconds in the future
@@ -701,7 +707,7 @@ class NotificationService {
   Future<void> cancelMedicationReminders(String medicationId) async {
     final int baseId = _doseBaseNotificationId(medicationId);
     for (int offset = 0; offset < 72; offset++) {
-      await _localNotifications.cancel(baseId + offset);
+      await _localNotifications.cancel(id: baseId + offset);
     }
   }
 
@@ -716,8 +722,12 @@ class NotificationService {
             : [1, 2, 3];
     for (final d in doses) {
       for (int daySlot = 0; daySlot <= 7; daySlot++) {
-        await _localNotifications.cancel(_notificationIdForSlot(baseId, d, daySlot, 1));
-        await _localNotifications.cancel(_notificationIdForSlot(baseId, d, daySlot, 2));
+        await _localNotifications.cancel(
+          id: _notificationIdForSlot(baseId, d, daySlot, 1),
+        );
+        await _localNotifications.cancel(
+          id: _notificationIdForSlot(baseId, d, daySlot, 2),
+        );
       }
     }
   }
@@ -755,7 +765,7 @@ class NotificationService {
     final minute = prefs.getInt('noti_daily_minute') ?? 0;
 
     if (!enabled) {
-      await _localNotifications.cancel(_dailyLogNotificationId);
+      await _localNotifications.cancel(id: _dailyLogNotificationId);
       return;
     }
 
@@ -797,7 +807,7 @@ class NotificationService {
       isDiabetesActive: isDiabetesActive,
     );
 
-    await _localNotifications.cancel(_dailyLogNotificationId);
+    await _localNotifications.cancel(id: _dailyLogNotificationId);
 
     final now = tz.TZDateTime.now(tz.local);
     final tomorrow = tz.TZDateTime(
@@ -837,28 +847,24 @@ class NotificationService {
 
     try {
       await _localNotifications.zonedSchedule(
-        id,
-        title,
-        body,
-        scheduledDate,
-        details,
+        id: id,
+        title: title,
+        body: body,
+        scheduledDate: scheduledDate,
+        notificationDetails: details,
         payload: payload,
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-        UILocalNotificationDateInterpretation.absoluteTime,
         matchDateTimeComponents: matchComponent,
       );
     } catch (e) {
       await _localNotifications.zonedSchedule(
-        id,
-        title,
-        body,
-        scheduledDate,
-        details,
+        id: id,
+        title: title,
+        body: body,
+        scheduledDate: scheduledDate,
+        notificationDetails: details,
         payload: payload,
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-        UILocalNotificationDateInterpretation.absoluteTime,
         matchDateTimeComponents: matchComponent,
       );
     }
