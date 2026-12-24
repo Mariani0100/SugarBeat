@@ -24,10 +24,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 22
+      - name: Set up Node.js 20
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '20'
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -35,9 +35,10 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Flutter
+      - name: Set up Flutter 3.41.9 (Dart 3.11.5)
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.41.9'
           channel: 'stable'
           cache: true
 
@@ -74,9 +75,10 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Flutter
+      - name: Set up Flutter 3.41.9 (Dart 3.11.5)
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.41.9'
           channel: 'stable'
           cache: true
 
@@ -143,10 +145,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 22
+      - name: Set up Node.js 20
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '20'
 
       - name: Write Firebase Service Account credentials
         env:
@@ -158,6 +160,7 @@ jobs:
           fi
           printenv FIREBASE_SA_JSON > "${{ runner.temp }}/firebase-sa.json"
           echo "GOOGLE_APPLICATION_CREDENTIALS=${{ runner.temp }}/firebase-sa.json" >> "$GITHUB_ENV"
+          node -e "const k = JSON.parse(require('fs').readFileSync('${{ runner.temp }}/firebase-sa.json', 'utf8')); console.log('SA project_id:', k.project_id, '| client_email:', k.client_email); if (k.project_id !== 'chroniccare-app') { console.error('::error::Wrong Firebase project_id in FIREBASE_SERVICE_ACCOUNT! Expected chroniccare-app, got ' + k.project_id); process.exit(1); }"
 
       - name: Deploy Hosting, Firestore Rules & Indexes
         run: |
