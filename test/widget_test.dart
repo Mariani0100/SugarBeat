@@ -1,10 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chronic_care_app/widgets/sugarbeat_logo.dart';
 import 'package:chronic_care_app/providers/language_provider.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets('SugarBeatLogo renders wordmark correctly', (WidgetTester tester) async {
     await tester.pumpWidget(
       const MaterialApp(
